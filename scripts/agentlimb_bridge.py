@@ -77,6 +77,8 @@ def _translate_bridge_error(message: str) -> str:
         return "AgentLimb 扩展尚未授权当前本地会话，请在 Chrome 打开 AgentLimb 侧栏点击「复制连接提示词」授权后重试。"
     if "no browser extension connected" in low or "awaiting_extension" in low:
         return "未检测到 AgentLimb Chrome 扩展连接，请确认日常 Chrome 已启动且开启 AgentLimb 扩展。"
+    if "tabs cannot be edited right now" in low or "dragging a tab" in low:
+        return "日常 Chrome 标签栏正处于瞬态拖拽或切换中（Tabs cannot be edited right now），已自动重试仍忙，请稍后重试。"
     return message
 
 
@@ -427,15 +429,25 @@ class AgentLimbBridgeClient:
             args["browser"] = self.browser_profile
         payload = {"tool": tool, "arguments": args, "timeoutMs": int(timeout_ms)}
         http_timeout = max(5.0, (int(timeout_ms) / 1000.0) + 10.0)
-        status, data, raw = _http_json(
-            f"{self.base_url}/api/tool",
-            method="POST",
-            payload=payload,
-            timeout_sec=http_timeout,
-        )
-        if status != 200 or not isinstance(data, dict):
-            raise RuntimeError(f"AgentLimb /api/tool 返回异常 (HTTP {status}): {raw[:200]}")
-        return _unwrap_tool_result(data)
+        backoff_delays = (0.35, 0.7, 1.2)
+        for attempt in range(len(backoff_delays) + 1):
+            status, data, raw = _http_json(
+                f"{self.base_url}/api/tool",
+                method="POST",
+                payload=payload,
+                timeout_sec=http_timeout,
+            )
+            if status != 200 or not isinstance(data, dict):
+                raise RuntimeError(f"AgentLimb /api/tool 返回异常 (HTTP {status}): {raw[:200]}")
+            try:
+                return _unwrap_tool_result(data)
+            except RuntimeError as exc:
+                low = str(exc).lower()
+                is_transient_tab_busy = ("tabs cannot be edited right now" in low) or ("dragging a tab" in low)
+                if is_transient_tab_busy and attempt < len(backoff_delays):
+                    time.sleep(backoff_delays[attempt])
+                    continue
+                raise
 
     def batch(self, actions: list[dict], timeout_ms: int = 65000) -> object:
         """打包执行多步浏览器动作（每批最多 20 步，自动分片）。"""
@@ -1247,13 +1259,44 @@ class AgentLimbBrowser:
             pass
 
 
+def _pick_profile_with_open_window(base_url: str, browser_list: list) -> str:
+    """多已授权 Profile 在线时，自动优先探测并返回第一个拥有打开标签页的 Profile ID。"""
+    candidates = [
+        item for item in (browser_list or [])
+        if isinstance(item, dict) and item.get("authorized") and (item.get("id") or item.get("label"))
+    ]
+    if len(candidates) < 2:
+        return ""
+    candidates.sort(key=lambda item: (0 if item.get("active") else 1, str(item.get("id") or "")))
+    clean_base = base_url.rstrip("/")
+    for item in candidates:
+        prof_id = str(item.get("id") or item.get("label") or "").strip()
+        if not prof_id:
+            continue
+        try:
+            status, data, _ = _http_json(
+                f"{clean_base}/api/tool",
+                method="POST",
+                payload={"tool": "tabs_context", "arguments": {"createIfEmpty": False, "browser": prof_id}, "timeoutMs": 3000},
+                timeout_sec=3.5,
+            )
+            if status == 200 and isinstance(data, dict) and data.get("ok"):
+                res = _unwrap_tool_result(data)
+                tabs = res.get("tabs") if isinstance(res, dict) else []
+                if isinstance(tabs, list) and len(tabs) > 0:
+                    return prof_id
+        except Exception:
+            continue
+    return ""
+
+
 def connect_agentlimb_bridge(
     browser_profile: str = "",
     port_override: int | None = None,
     bridge_info: dict | None = None,
 ) -> AgentLimbBrowser:
     """探测并连接本机运行中的 AgentLimb HTTP Bridge (`/api/tool`)；传入已知 bridge_info 时免重复探测。"""
-    info = bridge_info if isinstance(bridge_info, dict) and bridge_info else discover_agentlimb_bridge(
+    info = dict(bridge_info) if isinstance(bridge_info, dict) and bridge_info else discover_agentlimb_bridge(
         port_override=port_override,
         check_api_tool=True,
     )
@@ -1272,9 +1315,19 @@ def connect_agentlimb_bridge(
             f"AgentLimb Bridge (port={info.get('port')}) 尚未获得 Chrome 授权（stage={info.get('stage')}），"
             "请先在 Chrome 打开 AgentLimb 侧栏点「复制连接提示词」或保持日常 Chrome 窗口开启后重试。"
         )
+    resolved_profile = (browser_profile or "").strip()
+    if not resolved_profile:
+        picked = _pick_profile_with_open_window(str(info["base_url"]), info.get("browser_list") or [])
+        if picked:
+            resolved_profile = picked
+            info["selected_browser"] = picked
+        else:
+            info.setdefault("selected_browser", None)
+    else:
+        info["selected_browser"] = resolved_profile
     client = AgentLimbBridgeClient(
         base_url=str(info["base_url"]),
-        browser_profile=browser_profile,
+        browser_profile=resolved_profile,
         port=int(info["port"]),
     )
     return AgentLimbBrowser(client, bridge_info=info)

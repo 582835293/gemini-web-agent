@@ -1309,13 +1309,16 @@ def _aistudio_select_playground_model(page, model: str) -> str:
     page.wait_for_timeout(500)
     clicked = page.evaluate(
         """({targetLower, allowPaid}) => {
-            const containers = document.querySelectorAll('.cdk-overlay-pane, [role="dialog"], ms-model-selector');
+            const containers = document.querySelectorAll('.cdk-overlay-pane, [role="dialog"], ms-model-selector, ms-sliding-right-panel');
             const scope = containers.length ? containers : [document.body];
             const candidates = [];
+            const skipBtnRe = /^(star|content_copy|developer_guide|close|info|arrow_back)$/i;
             for (const root of scope) {
-                for (const el of root.querySelectorAll('button, [role="option"], ms-model-card, .model-card, tr, li')) {
+                for (const el of root.querySelectorAll('ms-model-carousel-row, button.model-option, button, [role="option"], ms-model-card, .model-card, tr, li')) {
                     const txt = (el.innerText || '').replace(/\\s+/g, ' ').trim();
-                    if (!txt || txt.length > 260) continue;
+                    if (!txt || txt.length > 650 || skipBtnRe.test(txt)) continue;
+                    const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+                    if (aria && (/favorite|star|copy|documentation|docs|close/.test(aria))) continue;
                     const lower = txt.toLowerCase();
                     if (!lower.includes(targetLower)) continue;
                     const hasPaid = /\\bpaid\\b/i.test(txt);
@@ -1384,7 +1387,7 @@ def _aistudio_tune_playground_max(page, thinking_level: str = "max", max_output:
         tl_norm = alias_map.get(tl_mode, tl_mode)
 
     if tl_norm:
-        tl = page.locator('mat-select[aria-label="Thinking Level"]').first
+        tl = page.locator('mat-select[aria-label="Thinking Level" i], mat-select[aria-label*="Thinking" i]').first
         if tl.count() > 0 and tl.is_visible():
             cur_tl = re.sub(r"\s+", " ", (tl.inner_text() or "")).strip().lower()
             already_match = (
@@ -2039,7 +2042,7 @@ def execute_playground(
     extracted = _aistudio_extract_playground_result(page, download_dir=download_dir)
     _aistudio_wait_saved_url(page, timeout_sec=5.0)
     set_title = _aistudio_set_prompt_title(page, title) if title else ""
-    _save_last_session("aistudio", page.url)
+    _save_last_session("aistudio", page.url, channel="a" if _is_agentlimb_page(page) else "")
     drive_id = _extract_aistudio_drive_id(page.url)
     thoughts_raw = extracted.get("thoughts", "") or ""
     return {
@@ -2399,7 +2402,7 @@ def execute_flow_usage(browser) -> dict:
     page = ctx.new_page()
     try:
         page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=30000)
-        acc = page.locator('[aria-label="账号详情"], [aria-label*="Account" i]').first
+        acc = page.locator('.header-user-button, [aria-label="账号详情"], [aria-label*="Account" i]').first
         acc.wait_for(state="visible", timeout=25000)
         page.wait_for_timeout(400)
         acc.click()
@@ -4372,7 +4375,8 @@ def execute_doctor(
     try:
         if eff_ch == "a":
             ab = _import_agentlimb_bridge()
-            al_browser = ab.connect_agentlimb_bridge(browser_profile=b_prof)
+            al_browser = ab.connect_agentlimb_bridge(browser_profile=b_prof, bridge_info=bridge_info)
+            bridge_info = dict(al_browser.bridge_info or bridge_info)
             browser_report = _doctor_probe_browser(al_browser, skip_flow=skip_flow)
             active_channel = "A_agentlimb_bridge"
         elif eff_ch == "b" or cdp_ready:
@@ -4390,7 +4394,8 @@ def execute_doctor(
                 browser_report = {"status": "cdp_unavailable", "note": "当前无就绪 HTTP CDP 端口"}
         elif bridge_ready and not ai_cfg:
             ab = _import_agentlimb_bridge()
-            al_browser = ab.connect_agentlimb_bridge(browser_profile=b_prof, port_override=bridge_info.get("port"))
+            al_browser = ab.connect_agentlimb_bridge(browser_profile=b_prof, port_override=bridge_info.get("port"), bridge_info=bridge_info)
+            bridge_info = dict(al_browser.bridge_info or bridge_info)
             browser_report = _doctor_probe_browser(al_browser, skip_flow=skip_flow)
             active_channel = "A_agentlimb_bridge"
         elif res := call_daemon("/doctor", {"skip_flow": skip_flow}):
@@ -4398,13 +4403,40 @@ def execute_doctor(
             active_channel = "B_cdp"
         elif bridge_ready:
             ab = _import_agentlimb_bridge()
-            al_browser = ab.connect_agentlimb_bridge(browser_profile=b_prof, port_override=bridge_info.get("port"))
+            al_browser = ab.connect_agentlimb_bridge(browser_profile=b_prof, port_override=bridge_info.get("port"), bridge_info=bridge_info)
+            bridge_info = dict(al_browser.bridge_info or bridge_info)
             browser_report = _doctor_probe_browser(al_browser, skip_flow=skip_flow)
             active_channel = "A_agentlimb_bridge"
         else:
             browser_report = {"status": "cdp_unavailable", "note": "当前无就绪 HTTP CDP 端口或可用的 AgentLimb Bridge"}
     except Exception as exc:
         browser_report = {"status": "probe_unavailable", "note": str(exc)}
+
+    if active_channel == "B_cdp" and not cdp_ready:
+        try:
+            import setup_skill
+            refreshed_cdp = setup_skill.detect_chrome_cdp()
+            if refreshed_cdp.get("cdp_http_ready"):
+                cdp_info = refreshed_cdp
+                cdp_ready = True
+                recommended_channel = "B"
+        except Exception:
+            pass
+
+    def _is_channel_conn_error(err_msg: str) -> bool:
+        low = (err_msg or "").lower()
+        return any(
+            k in low
+            for k in (
+                "no current window",
+                "没有打开的浏览器窗口",
+                "not authorized",
+                "尚未授权",
+                "扩展",
+                "tabs cannot be edited",
+                "dragging a tab",
+            )
+        )
 
     hints: list[str] = []
     if browser_report.get("status") in ("cdp_unavailable", "probe_unavailable") and "playwright" in str(browser_report.get("note") or "").lower():
@@ -4428,15 +4460,26 @@ def execute_doctor(
         hints.append("提示: 可在日常 Chrome 打开 https://gemini.google.com/gemini-spark 开启“允许远程计算机访问网络”，让 Task 拥有联网云 Linux 能力（注意禁传密钥/隐私）。")
 
     us = browser_report.get("usage") or {}
-    cur_pct = (us.get("current_usage") or {}).get("used_pct")
-    wk_pct = (us.get("weekly_usage") or {}).get("used_pct")
-    if us.get("status") == "error":
-        hints.append("提示: 检测到网页额度页未成功加载（若刚新建隔离 Profile，请先在该浏览器窗口登录一次 Google 账号）；也可改用其他已登录通道或本地额度。")
-    elif (cur_pct is not None and float(cur_pct) >= 90) or (wk_pct is not None and float(wk_pct) >= 95):
-        hints.append(_cross_channel_fallback_hint("gemini"))
     fl = browser_report.get("flow_usage") or {}
-    if fl.get("status") == "error" or (fl.get("credits") is not None and int(fl["credits"]) <= 0):
-        hints.append(_cross_channel_fallback_hint("flow"))
+    conn_errors = [
+        str(part.get("error") or "")
+        for part in (us, tn, fl)
+        if part.get("status") == "error" and _is_channel_conn_error(str(part.get("error") or ""))
+    ]
+    if conn_errors:
+        hints.append(
+            "提示: 当前 AgentLimb 所连 Chrome Profile 暂无可用浏览器窗口或扩展未就绪，"
+            "请在日常 Chrome 打开至少一个窗口，或通过 `--browser-profile <ProfileID>` 指定已开窗的 Profile 后重试。"
+        )
+    else:
+        cur_pct = (us.get("current_usage") or {}).get("used_pct")
+        wk_pct = (us.get("weekly_usage") or {}).get("used_pct")
+        if us.get("status") == "error":
+            hints.append("提示: 检测到网页额度页未成功加载（若刚新建隔离 Profile，请先在该浏览器窗口登录一次 Google 账号）；也可改用其他已登录通道或本地额度。")
+        elif (cur_pct is not None and float(cur_pct) >= 90) or (wk_pct is not None and float(wk_pct) >= 95):
+            hints.append(_cross_channel_fallback_hint("gemini"))
+        if fl.get("status") == "error" or (fl.get("credits") is not None and int(fl["credits"]) <= 0):
+            hints.append(_cross_channel_fallback_hint("flow"))
 
     return {
         "status": "ok",

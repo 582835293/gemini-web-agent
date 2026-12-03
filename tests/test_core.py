@@ -1133,6 +1133,116 @@ class TestHighSpeedChannelBAndWave(unittest.TestCase):
         self.assertEqual(p0.url, "https://gemini.google.com/app/zero")
         self.assertTrue(p0.is_closed())
 
+    def test_v15_multi_profile_fallback_retry_and_doctor_hints(self) -> None:
+        """验证多 Profile 自动优选有窗口者、Chrome 瞬态拖拽退避重试、doctor 精准提示及最新 UI 选择器。"""
+        import http.server
+        import inspect
+        import threading
+        from unittest.mock import patch
+        import agentlimb_bridge as ab
+
+        state = {"tab_new_calls": 0}
+
+        class MockMultiProfileHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_GET(self):
+                if self.path == "/health":
+                    body = json.dumps({
+                        "ok": True,
+                        "service": "agentlimb-bridge",
+                        "version": "0.8.1",
+                        "port": self.server.server_port,
+                        "browsers": 2,
+                        "browserList": [
+                            {"id": "Profile-empty", "label": "Profile-empty", "authorized": True, "active": True},
+                            {"id": "Profile-live", "label": "Profile-live", "authorized": True, "active": False},
+                        ],
+                        "paired": True,
+                        "authorized": True,
+                        "stage": "ready",
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                req = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                tool = req.get("tool")
+                args = req.get("arguments") or {}
+                if tool == "ping":
+                    resp = {"ok": True, "result": {"result": {"pong": True}}}
+                elif tool == "tabs_context":
+                    prof = args.get("browser")
+                    if prof == "Profile-live":
+                        resp = {"ok": True, "result": {"result": {"ok": True, "tabs": [{"id": 101, "url": "https://gemini.google.com/app"}]}}}
+                    else:
+                        resp = {"ok": True, "result": {"result": {"ok": True, "tabs": []}}}
+                elif tool == "tab_new":
+                    state["tab_new_calls"] += 1
+                    if state["tab_new_calls"] == 1:
+                        resp = {"ok": False, "error": "Tabs cannot be edited right now (user may be dragging a tab)."}
+                    else:
+                        resp = {"ok": True, "result": {"result": {"tabId": 202, "url": "about:blank"}}}
+                else:
+                    resp = {"ok": True, "result": {"result": {"ok": True}}}
+                raw = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(raw)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockMultiProfileHandler)
+        port = srv.server_port
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            # 1. 自动跳过 active 但空窗口的 Profile-empty，选中拥有打开标签页的 Profile-live
+            browser = ab.connect_agentlimb_bridge(port_override=port)
+            self.assertEqual(browser.bridge.browser_profile, "Profile-live")
+            self.assertEqual(browser.bridge_info.get("selected_browser"), "Profile-live")
+
+            # 2. Chrome 瞬态拖拽报错自动重试后成功建页
+            with patch.object(ab.time, "sleep", return_value=None):
+                pg = browser.contexts[0].new_page()
+            self.assertEqual(pg.tab_id, 202)
+            self.assertEqual(state["tab_new_calls"], 2)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # 3. execute_doctor 遇到 No current window 时不得误报缺账号登录或 Flow 缺点数
+        no_win_err = "AgentLimb 桥接已连接，但当前日常 Chrome 没有打开的浏览器窗口（No current window），请先打开一个 Chrome 窗口后重试。"
+        with (
+            patch.object(ss, "detect_chrome_cdp", return_value={"cdp_http_ready": False, "ai_chrome_configured": False, "cdp_mode": "inactive"}),
+            patch.object(ss, "detect_agentlimb_mcp", return_value={"configured": True}),
+            patch.object(ss, "detect_agentlimb_bridge", return_value={"running": True, "authorized": True, "api_tool_supported": True, "port": 8765, "base_url": "http://127.0.0.1:8765"}),
+            patch.object(ab, "connect_agentlimb_bridge", return_value=MagicMock(bridge_info={"running": True, "authorized": True, "api_tool_supported": True, "port": 8765})),
+            patch.object(gw, "_doctor_probe_browser", return_value={
+                "usage": {"status": "error", "error": no_win_err},
+                "task_network": {"status": "error", "error": no_win_err},
+                "flow_usage": {"status": "error", "error": no_win_err},
+            }),
+        ):
+            doc = gw.execute_doctor(channel="a")
+        joined_hints = "\n".join(doc["hints"])
+        self.assertIn("--browser-profile", joined_hints)
+        self.assertNotIn("登录一次 Google 账号", joined_hints)
+        self.assertNotIn("Flow 点数不足", joined_hints)
+
+        # 4. AI Studio 模型选择放宽长度阈值且 Flow 点数入口优先命中 .header-user-button
+        sel_src = inspect.getsource(gw._aistudio_select_playground_model)
+        self.assertNotIn("txt.length > 260", sel_src)
+        self.assertIn("ms-sliding-right-panel", sel_src)
+        flow_src = inspect.getsource(gw.execute_flow_usage)
+        self.assertIn(".header-user-button", flow_src)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
