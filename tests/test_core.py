@@ -1243,6 +1243,29 @@ class TestHighSpeedChannelBAndWave(unittest.TestCase):
         flow_src = inspect.getsource(gw.execute_flow_usage)
         self.assertIn(".header-user-button", flow_src)
 
+    def test_v16_version_sync_new_gemini_selector_and_minimized_window_visibility(self) -> None:
+        """验证 v1.6.0 版本同步、新版 React Gemini 响应选择器与最小化窗口可见性兼容。"""
+        import inspect
+        import io
+        from unittest.mock import patch
+        import agentlimb_bridge as ab
+
+        self.assertEqual(gw.SKILL_VERSION, "1.6.0")
+        self.assertEqual(ss.SKILL_VERSION, "1.6.0")
+        self.assertIn("model-response", gw._GEMINI_RESPONSE_SELECTOR)
+        self.assertIn('section[data-test-id="model-response"]', gw._GEMINI_RESPONSE_SELECTOR)
+        self.assertIn("window.innerWidth === 0 || window.innerHeight === 0", ab._GWA_DOM_HELPER_JS)
+
+        mcp_src = inspect.getsource(gw.run_mcp_server)
+        self.assertIn("SKILL_VERSION", mcp_src)
+        doc_src = inspect.getsource(gw.execute_doctor)
+        self.assertIn('"version": SKILL_VERSION', doc_src)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            meta = ss._write_version_meta(root, REPO_ROOT, commit="1234567")
+            self.assertEqual(meta["version"], "1.6.0")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

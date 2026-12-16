@@ -137,17 +137,64 @@ class TestGeminiWebDOMAndPolling(unittest.TestCase):
         harness = f"""
 const spec = {json.dumps(dom_spec)};
 function makeEl(cfg) {{
+  const matchSingle = (elCfg, selPart) => {{
+    const part = selPart.trim().toLowerCase();
+    const tags = (elCfg.tags || []).map(t => t.toLowerCase());
+    if (tags.includes(part)) return true;
+    const attrs = elCfg.attributes || {{}};
+    if (part.includes('[')) {{
+      const m = part.match(/^([a-z0-9_*-]+)?((?:\[[^\]]+\])+)$/);
+      if (m) {{
+        const tagPrefix = (m[1] || '').trim();
+        if (tagPrefix && !tags.includes(tagPrefix)) return false;
+        const attrRe = /\[([a-z0-9_-]+)(?:([*^$~|]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?(?:\s+[is])?\]/g;
+        let am;
+        let matchedAttr = false;
+        while ((am = attrRe.exec(m[2])) !== null) {{
+          matchedAttr = true;
+          const k = am[1];
+          const op = am[2] || '';
+          const v = am[3] ?? am[4] ?? am[5];
+          if (!(k in attrs)) return false;
+          if (v !== undefined) {{
+            const actual = String(attrs[k]).toLowerCase();
+            const expected = String(v).toLowerCase();
+            if (op === '*=' ? !actual.includes(expected) : actual !== expected) return false;
+          }}
+        }}
+        return matchedAttr;
+      }}
+    }}
+    return false;
+  }};
+  const queryChildren = (selector, onlyFirst) => {{
+    const out = [];
+    const parts = selector.split(',');
+    const walk = (children) => {{
+      for (const ch of (children || [])) {{
+        if (parts.some(p => matchSingle(ch, p))) {{
+          out.push(makeEl(ch));
+          if (onlyFirst) return true;
+        }}
+        if (walk(ch.children)) return true;
+      }}
+      return false;
+    }};
+    walk(cfg.children || []);
+    return onlyFirst ? (out[0] || null) : out;
+  }};
   return {{
     _cfg: cfg,
+    _matchSingle: (p) => matchSingle(cfg, p),
     innerText: cfg.text || '',
     textContent: cfg.text || '',
     offsetParent: cfg.visible ? {{}} : null,
     offsetWidth: cfg.visible ? 32 : 0,
     offsetHeight: cfg.visible ? 32 : 0,
     getClientRects: () => (cfg.visible ? [{{ width: 10, height: 10 }}] : []),
-    getAttribute: (attr) => cfg.attributes ? cfg.attributes[attr] : null,
-    querySelector: () => null,
-    querySelectorAll: () => [],
+    getAttribute: (attr) => (cfg.attributes && (attr in cfg.attributes)) ? cfg.attributes[attr] : null,
+    querySelector: (sel) => queryChildren(sel, true),
+    querySelectorAll: (sel) => queryChildren(sel, false),
   }};
 }}
 global.window = {{
@@ -161,20 +208,17 @@ global.location = {{ href: 'https://gemini.google.com/app' }};
 global.document = {{
   querySelectorAll: (selector) => {{
     const matched = [];
-    const parts = selector.split(',').map(s => s.trim().toLowerCase());
-    for (const item of spec.elements) {{
-      const itemTags = (item.tags || []).map(t => t.toLowerCase());
-      const hasStreamingAttr = item.attributes && item.attributes['is-streaming'] === 'true';
-      const matches = parts.some(p => {{
-        if (p.includes('[is-streaming="true"]')) {{
-          return hasStreamingAttr;
+    const parts = selector.split(',');
+    const walkAll = (items) => {{
+      for (const item of (items || [])) {{
+        const inst = makeEl(item);
+        if (parts.some(p => inst._matchSingle(p))) {{
+          matched.push(inst);
         }}
-        return itemTags.some(t => t === p || p.startsWith(t) && !p.includes('['));
-      }});
-      if (matches) {{
-        matched.push(makeEl(item));
+        if (item.children) walkAll(item.children);
       }}
-    }}
+    }};
+    walkAll(spec.elements);
     return matched;
   }},
   querySelector: (selector) => {{
@@ -232,6 +276,40 @@ console.log(JSON.stringify(result));
         self.assertFalse(res["running"], f"场景 C 期望 running=False，实际: {res}")
         self.assertFalse(res["hasStopBtn"])
         self.assertTrue(res["isIdleUI"])
+
+    def test_scenario_d_react_section_model_response_and_clean_model_label(self) -> None:
+        """场景 D：新版 React Gemini Web（section[data-test-id="model-response"] + [data-model-response-turn-id]）-> 断言纯净提取正文与模型名。"""
+        node_spec = {
+            "elements": [
+                {
+                    "tags": ["button"],
+                    "attributes": {"data-test-id": "bard-mode-menu-button"},
+                    "visible": True,
+                    "text": "Hydrogen\nkeyboard_arrow_down",
+                },
+                {
+                    "tags": ["section"],
+                    "attributes": {"data-test-id": "model-response", "data-turn-status": "settled"},
+                    "visible": True,
+                    "text": "新版 React 回答正文\nthumb_up\nthumb_down\ncontent_copy",
+                    "children": [
+                        {
+                            "tags": ["div"],
+                            "attributes": {"data-model-response-turn-id": "r_123456"},
+                            "visible": True,
+                            "text": "新版 React 回答正文",
+                        }
+                    ],
+                },
+                {"tags": ['button[aria-label*="Microphone" i]'], "visible": True},
+                {"tags": ['button[aria-label*="Copy" i]'], "visible": True},
+            ]
+        }
+        res = self._eval_html_with_node(node_spec)
+        self.assertFalse(res["running"], f"场景 D 期望 running=False，实际: {res}")
+        self.assertEqual(res["answer"], "新版 React 回答正文")
+        self.assertEqual(res["model"], "Hydrogen")
+        self.assertTrue(res["hasActionToolbar"])
 
 
 class TestConnectionAndDiscoveryBenchmarks(unittest.TestCase):

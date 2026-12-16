@@ -34,6 +34,7 @@ if _SCRIPTS_DIR not in sys.path:
 import platform_utils  # noqa: E402
 
 SKILL_NAME = "gemini-web-agent"
+SKILL_VERSION = "1.6.0"
 REPO_SLUG = "582835293/gemini-web-agent"
 REPO_URL = f"https://github.com/{REPO_SLUG}.git"
 DEFAULT_BRANCH = "main"
@@ -372,6 +373,7 @@ def _write_version_meta(skill_dir: Path, source_root: Path, commit: str = "", la
     now_iso = datetime.now(timezone.utc).isoformat()
     resolved_commit = commit or _get_git_commit(source_root) or meta.get("installed_commit", "")
     meta.update({
+        "version": SKILL_VERSION,
         "repo": REPO_URL,
         "branch": DEFAULT_BRANCH,
         "source_dir": str(source_root.resolve()),
@@ -822,6 +824,7 @@ def main() -> None:
     report = {
         "ok": venv_info["dependencies_ready"],
         "skill_name": SKILL_NAME,
+        "version": SKILL_VERSION,
         "recommended_channel": recommended_channel,
         "installed_commit": version_meta.get("installed_commit") or None,
         "source_dir": str(source_root.resolve()),
@@ -855,7 +858,7 @@ def main() -> None:
             b_tag = f"{b_tag}:{cdp_info['cdp_port']}"
         deps_tag = "ok" if venv_info["dependencies_ready"] else "missing"
         print(
-            f"ok={str(venv_info['dependencies_ready']).lower()} | prefer={recommended_channel} "
+            f"ok={str(venv_info['dependencies_ready']).lower()} | ver={SKILL_VERSION} | prefer={recommended_channel} "
             f"| commit={version_meta.get('installed_commit') or '-'} "
             f"| B={b_tag} | A={a_tag} | deps={deps_tag} | py={venv_info['venv_python']} "
             f"| cli={target_dir / 'scripts' / 'gemini_web.py'} | inspect={target_dir / 'scripts' / 'inspect_antigravity.py'}"

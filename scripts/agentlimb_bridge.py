@@ -231,8 +231,16 @@ def _unwrap_eval_payload(raw_res: object) -> tuple[object, str]:
 _GWA_DOM_HELPER_JS = r"""
 const __gwaIsVisible = (el) => {
   if (!el || el.nodeType !== 1) return false;
-  const style = window.getComputedStyle(el);
-  if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+  let cur = el;
+  while (cur && cur.nodeType === 1) {
+    if (cur.hidden) return false;
+    const st = window.getComputedStyle(cur);
+    if (st && (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0)) {
+      return false;
+    }
+    cur = cur.parentElement;
+  }
+  if (window.innerWidth === 0 || window.innerHeight === 0) return true;
   const r = el.getBoundingClientRect();
   return (r.width > 0 && r.height > 0) || el.getClientRects().length > 0;
 };

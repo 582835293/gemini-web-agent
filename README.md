@@ -1,4 +1,4 @@
-# Gemini Web-Agent Skill
+# Gemini Web-Agent Skill (`v1.6.0`)
 
 > **A multi-site, multi-modal quota orchestration Skill for Antigravity & Gemini-based agents.**  
 > 专为 **Google AI Pro（含 Jio / Pixel 权益等）** 与 **Antigravity** 用户打造的**三站点全模态免费额度调度 Skill**：默认以 **通道 A（AgentLimb MCP）** 直接复用日常 Chrome 已登录账号作为零风险托底；对追求极致多标签页并发提速的进阶用户，可自主选择开启 **通道 B（独立 AI Chrome Profile + `daemon` + `wave` 并发引擎）**，统筹调度 **`aistudio.google.com`**、**`flow.google.com`** 与 **`gemini.google.com`**。
@@ -58,7 +58,7 @@ python scripts/setup_skill.py --update
      - 为何需要单独建一个 Chrome Profile？因为 Chrome 136+ 已在内核禁止对日常默认 `User Data` 目录通过参数开启永久 CDP 调试端口。
      - **完全本地、透明、绝不碰日常账号**：如果你希望体验 `gemini_web.py wave --spec wave1.json` **单条命令并发起跑 4~8 个 Tab、提速 5~10 倍并省去 80%+ 本地推理往返**，可由你自己决定运行 `python scripts/setup_skill.py --setup-ai-chrome --launch-ai-chrome`（或在日常 Chrome 地址栏访问 `chrome://inspect/#remote-debugging` 手动点允许）。独立 Profile（`~/.gemini-web-chrome`，端口 `9229`）的所有 Cookie/会话数据**100% 保存在你本机桌面目录内、开源代码完全可审计、绝不上传任何账号凭证**——只是首次打开时需要你在新窗口里自行登录一次 Google 账号。
    - **Google Drive 云端总线 & Gemini Web `Import code`**：AI Studio 对话默认存入同账号 Google Drive（传 `--title` 命名并自动提取 `drive_file_id`），下游 Gemini `Task` 员工可直接从 Drive 拉取上游架构/源码零中转；同时支持 `ask --folder "./src"` 与 `ask --github "https://github.com/..."` 通过 `More uploads -> Import code` 一键导入本地代码文件夹或 GitHub 仓库。
-3. **先查后用，额度感知调度（内置 Antigravity 本地双轨与路由检测）**
+4. **先查后用，额度感知调度（内置 Antigravity 本地双轨与路由检测）**
    - 激活后支持巡检 `gemini.google.com/usage` 与 `flow.google.com` 独立点数余额，并**内置 [`scripts/inspect_antigravity.py`](scripts/inspect_antigravity.py)**（纯标准库零依赖，可探测本地 Antigravity Connect-RPC 双轨配额、SQLite `gen_metadata` 后端实际路由与四维 Token 消耗；Claude Code / Codex 等客户端自动跳过本地对比，直接分流省额度）。
 
 > 📺 **B 站实战讲解视频**：https://www.bilibili.com/video/BV1cZsV6MEVb （含零配置部署演示、多模态素材流水线与真实额度消耗对比）
@@ -178,6 +178,13 @@ python .\scripts\inspect_antigravity.py   # 仅 Antigravity 环境按需对比�
 
 - 本 Skill **不收集、不上传任何账号凭证**，所有网页交互均在你本地已登录的 Google Chrome 会话中完成。
 - 仓库内已移除所有个人本地路径与环境依赖；请勿将你自己的 Cookie、会话目录或下载媒体提交至版本控制。
+
+## 近期版本更新 / Release Notes
+
+- **`v1.6.0`**:
+  - 适配新版 React/StyleX Gemini Web（支持 `section[data-test-id="model-response"]` 与 `[data-model-response-turn-id]` 纯净正文提取，并清理模式按钮图标干扰文本）；
+  - 兼容 Windows/Linux 日常 Chrome 窗口最小化状态（`innerWidth=0` / `innerHeight=0`）下的元素可见性与运行态探测；
+  - 统一 `SKILL_VERSION = "1.6.0"`（覆盖 CLI `--version`、`setup_skill.py`、`doctor` 与原生 stdio MCP `initialize` 元数据）。
 
 ## License
 

@@ -43,9 +43,11 @@ def _get_sync_playwright():
     except ImportError as exc:
         raise RuntimeError("未安装 playwright；请改用 .venv Python 或先运行 python scripts/setup_skill.py --auto") from exc
 
+SKILL_VERSION = "1.6.0"
 DAEMON_HOST = "127.0.0.1"
 DAEMON_PORT = 19222
 SESSION_STATE_FILE = Path.home() / ".gemini" / "gemini-web-agent-sessions.json"
+_GEMINI_RESPONSE_SELECTOR = 'model-response, section[data-test-id="model-response"], [data-test-id="model-response"]'
 
 
 def _human_pause(page, min_ms: int = 700, max_ms: int = 1400) -> None:
@@ -321,7 +323,7 @@ def get_gemini_page(browser, new_tab: bool = True, tab_url_hint: str = "", bring
             for page in context.pages:
                 url = page.url or ""
                 if re.match(r"^https://gemini\.google\.com/app(?:/?(?:\?.*)?)$", url):
-                    if page.locator("model-response").count() == 0:
+                    if page.locator(_GEMINI_RESPONSE_SELECTOR).count() == 0:
                         if bring_to_front:
                             page.bring_to_front()
                         wait_gemini_ready(page)
@@ -695,7 +697,8 @@ DOM_STATUS_EVAL_JS = r"""(() => {
 
     // 2. 显式流式生成指示器检测
     const streamingIndicator = findVisible(
-        'model-response[is-streaming="true"], .streaming-indicator, ' +
+        'model-response[is-streaming="true"], [data-test-id="model-response"][data-turn-status="streaming"], ' +
+        '[data-test-id="model-response"][data-turn-status="pending"], .streaming-indicator, ' +
         'mat-progress-bar[mode="indeterminate"], .loading-indicator'
     );
 
@@ -715,7 +718,7 @@ DOM_STATUS_EVAL_JS = r"""(() => {
         'button[aria-label*="Good response" i], button[aria-label*="赞"]'
     );
 
-    const resps = document.querySelectorAll('model-response');
+    const resps = document.querySelectorAll('model-response, section[data-test-id="model-response"], [data-test-id="model-response"]');
     const last = resps[resps.length - 1];
     const waitingBanner = last?.querySelector('spark-waiting-for-user-banner')?.innerText?.trim() || '';
     const goalFooter = last?.querySelector('remy-goal-status-footer')?.innerText?.trim() || '';
@@ -724,7 +727,7 @@ DOM_STATUS_EVAL_JS = r"""(() => {
     const imgs = Array.from(last?.querySelectorAll('img') || []).map(i => i.src).filter(s => s && !s.startsWith('data:image/svg'));
 
     let responseText = '';
-    const lastTextEl = last?.querySelector('message-content, .markdown, .model-response-text');
+    const lastTextEl = last?.querySelector('[data-model-response-turn-id], message-content, .markdown, .model-response-text');
     if (lastTextEl) {
         responseText = (lastTextEl.innerText || lastTextEl.textContent || '').trim();
     } else if (mc) {
@@ -732,22 +735,27 @@ DOM_STATUS_EVAL_JS = r"""(() => {
     } else {
         const candidates = document.querySelectorAll(
             'model-response .markdown, model-response message-content, ' +
+            '[data-test-id="model-response"] [data-model-response-turn-id], [data-model-response-turn-id], ' +
             '.model-response-text, ms-chat-turn[data-role="model"] .turn-content, ' +
             '[data-message-author-role="model"]'
         );
         if (candidates.length > 0) {
             const lastEl = candidates[candidates.length - 1];
             responseText = (lastEl.innerText || lastEl.textContent || '').trim();
+        } else if (last) {
+            responseText = (last.innerText || last.textContent || '').trim();
         }
     }
 
     const hasStopBtn = Boolean(stopBtn);
     const hasStreamingIndicator = Boolean(streamingIndicator);
     const isRunning = hasStopBtn || hasStreamingIndicator;
+    const rawModelLabel = document.querySelector('button[data-test-id="bard-mode-menu-button"]')?.innerText || '';
+    const cleanModelLabel = rawModelLabel.replace(/\s*keyboard_arrow_down\s*/g, ' ').replace(/\s+/g, ' ').trim();
 
     return {
         url: location.href,
-        model: document.querySelector('button[data-test-id="bard-mode-menu-button"]')?.innerText?.trim() || '',
+        model: cleanModelLabel,
         running: isRunning,
         hasStopBtn: hasStopBtn,
         hasStreamingIndicator: hasStreamingIndicator,
@@ -798,7 +806,7 @@ def execute_ask(
     file_paths = _validate_files(files)
     page = get_gemini_page(browser, new_tab=new_tab, tab_url_hint=tab_url_hint, bring_to_front=bring_to_front)
 
-    before_count = page.locator("model-response").count()
+    before_count = page.locator(_GEMINI_RESPONSE_SELECTOR).count()
     is_fresh_chat = before_count == 0 and not re.search(r"gemini\.google\.com/app/[^/?#]+", page.url or "")
     effective_entry = _resolve_ask_entry(entry, tool=tool, thinking=thinking)
     if is_fresh_chat:
@@ -837,7 +845,7 @@ def execute_ask(
         textbox.press("Enter")
 
     def _ask_started() -> bool:
-        if page.locator("model-response").count() > before_count:
+        if page.locator(_GEMINI_RESPONSE_SELECTOR).count() > before_count:
             return True
         if not (textbox.inner_text() or "").strip():
             # 输入框已被提交清空，若页面已进入 Stop/typing 状态或拿到 /app/<id> 会话即视为已启动
@@ -899,7 +907,7 @@ def execute_ask(
 
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
-        if page.locator("model-response").count() > before_count or _ask_started():
+        if page.locator(_GEMINI_RESPONSE_SELECTOR).count() > before_count or _ask_started():
             break
         # 慢水合场景：输入框仍有文本且距上次重试 >= 2.0s 时优先补发零阻塞 JS click
         if _is_agentlimb_page(page) and (time.time() - last_retry_ts) >= 2.0:
@@ -913,7 +921,7 @@ def execute_ask(
     else:
         raise TimeoutError("等待 Gemini 网页端开始输出超时。")
 
-    latest_resp = page.locator("model-response").nth(before_count)
+    latest_resp = page.locator(_GEMINI_RESPONSE_SELECTOR).nth(before_count)
     wait_response_complete(page, latest_resp, deadline)
 
     start_btn = latest_resp.locator('button:has-text("开始研究"), button:has-text("Start research")').first
@@ -1324,7 +1332,12 @@ def _aistudio_select_playground_model(page, model: str) -> str:
                     const hasPaid = /\\bpaid\\b/i.test(txt);
                     if (!allowPaid && hasPaid) continue;
                     const rect = el.getBoundingClientRect();
-                    if (rect.width > 0 && rect.height > 0) {
+                    const __winMin = (window.innerWidth === 0 || window.innerHeight === 0);
+                    const __st = window.getComputedStyle(el);
+                    const __vis = __winMin
+                        ? (__st && __st.display !== 'none' && __st.visibility !== 'hidden' && parseFloat(__st.opacity || '1') > 0)
+                        : (rect.width > 0 && rect.height > 0);
+                    if (__vis) {
                         candidates.push({ el, score: txt.length });
                     }
                 }
@@ -1472,9 +1485,14 @@ def _aistudio_playground_is_running(page) -> bool:
     return bool(
         page.evaluate(
             """() => {
+                const __winMin = (window.innerWidth === 0 || window.innerHeight === 0);
                 for (const b of document.querySelectorAll('button')) {
                     const rect = b.getBoundingClientRect();
-                    if (rect.width <= 0 || rect.height <= 0) continue;
+                    const __st = window.getComputedStyle(b);
+                    const __vis = __winMin
+                        ? (__st && __st.display !== 'none' && __st.visibility !== 'hidden' && parseFloat(__st.opacity || '1') > 0)
+                        : (rect.width > 0 && rect.height > 0);
+                    if (!__vis) continue;
                     const txt = (b.innerText || '').trim();
                     const aria = (b.getAttribute('aria-label') || '').trim();
                     if (/\\b(Stop|Cancel)\\b/i.test(txt) || /\\b(Stop|Cancel)\\b/i.test(aria)) return true;
@@ -2341,12 +2359,21 @@ def execute_build(
         while time.time() < deadline:
             body_state = page.evaluate(
                 """() => {
+                    const __winMin = (window.innerWidth === 0 || window.innerHeight === 0);
                     const sendBtn = document.querySelector('button[aria-label="Send"]');
-                    const sendReady = !!(sendBtn && !sendBtn.disabled && sendBtn.getBoundingClientRect().width > 0);
+                    const sendSt = sendBtn ? window.getComputedStyle(sendBtn) : null;
+                    const sendVis = sendBtn && (__winMin
+                        ? (sendSt && sendSt.display !== 'none' && sendSt.visibility !== 'hidden' && parseFloat(sendSt.opacity || '1') > 0)
+                        : (sendBtn.getBoundingClientRect().width > 0));
+                    const sendReady = !!(sendBtn && !sendBtn.disabled && sendVis);
                     let stopping = false;
                     for (const b of document.querySelectorAll('button')) {
                         const rect = b.getBoundingClientRect();
-                        if (rect.width <= 0 || rect.height <= 0) continue;
+                        const bSt = window.getComputedStyle(b);
+                        const bVis = __winMin
+                            ? (bSt && bSt.display !== 'none' && bSt.visibility !== 'hidden' && parseFloat(bSt.opacity || '1') > 0)
+                            : (rect.width > 0 && rect.height > 0);
+                        if (!bVis) continue;
                         const txt = (b.innerText || '').trim();
                         const aria = (b.getAttribute('aria-label') || '').trim();
                         if (/^Stop\\b/i.test(txt) || /^Stop\\b/i.test(aria)) {
@@ -3270,7 +3297,7 @@ def execute_wave(
                 else:
                     # Gemini Web (task / chat)：新会话直接轮询 DOM_STATUS_EVAL_JS，兼容未渲染 model-response 标签的新版 UI
                     st = page.evaluate(DOM_STATUS_EVAL_JS)
-                    if item["before_count"] > 0 and page.locator("model-response").count() <= item["before_count"]:
+                    if item["before_count"] > 0 and page.locator(_GEMINI_RESPONSE_SELECTOR).count() <= item["before_count"]:
                         if not bool(st.get("running", False)):
                             still_pending.append(item)
                             continue
@@ -4483,6 +4510,7 @@ def execute_doctor(
 
     return {
         "status": "ok",
+        "version": SKILL_VERSION,
         "entry": "doctor",
         "active_channel": active_channel,
         "cdp": {
@@ -4784,7 +4812,7 @@ def run_mcp_server(port_override: int | None = None, channel: str = "auto", brow
             result = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "gemini-web-agent", "version": "1.2.0"},
+                "serverInfo": {"name": "gemini-web-agent", "version": SKILL_VERSION},
             }
             _write_mcp_message(stdout_buf, {"jsonrpc": "2.0", "id": req_id, "result": result}, framing)
         elif method == "ping":
@@ -4813,6 +4841,7 @@ def run_mcp_server(port_override: int | None = None, channel: str = "auto", brow
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="外部 Chrome Gemini / AI Studio / Google Flow 高速调度工具（CDP 优先引擎）")
+    parser.add_argument("-V", "--version", action="version", version=f"gemini-web-agent {SKILL_VERSION}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_daemon = sub.add_parser("daemon", help="启动常驻 CDP 桥接服务（默认优先连接专用 AI Chrome 9229）")
