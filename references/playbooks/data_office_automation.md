@@ -7,7 +7,7 @@
 | role | 岗位名称 | 站点渠道 | 推荐模型 | 思考等级 | 核心职责与交付物 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `lead_analyst` | 首席数据分析师 | `aistudio` (Playground) | `gemini-4-neon` | `medium` / `high` | 设计分析维度、统一指标计算口径、解读最终商业洞察 |
-| `data_engineer` | 云端数据工程与制图员 | `gemini_task` | `gemini-4-hydrogen`（复杂清洗用 `4 Neon`） | — | 接收原始数据附件，在 Debian 12 沙盒运行 Python 清洗、作图、生成办公文档 |
+| `data_engineer` | 云端数据工程与制图员 | `gemini_task` | `gemini-helium`（复杂清洗用 `Neon`） | — | 接收原始数据附件，在 Debian 12 沙盒运行 Python 清洗、作图、生成办公文档 |
 | `researcher` | 行业对标调研员 | `aistudio` (Playground) | `deep-research-preview-04-2026` | — | 按需检索行业基准值、公开财报或竞品参考口径（独立开启，不阻塞清洗） |
 
 ## 标准并行波次与沙盒工具链提示

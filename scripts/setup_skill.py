@@ -34,7 +34,7 @@ if _SCRIPTS_DIR not in sys.path:
 import platform_utils  # noqa: E402
 
 SKILL_NAME = "gemini-web-agent"
-SKILL_VERSION = "1.6.0"
+SKILL_VERSION = "1.7.0"
 REPO_SLUG = "582835293/gemini-web-agent"
 REPO_URL = f"https://github.com/{REPO_SLUG}.git"
 DEFAULT_BRANCH = "main"

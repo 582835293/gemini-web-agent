@@ -43,7 +43,7 @@ def _get_sync_playwright():
     except ImportError as exc:
         raise RuntimeError("未安装 playwright；请改用 .venv Python 或先运行 python scripts/setup_skill.py --auto") from exc
 
-SKILL_VERSION = "1.6.0"
+SKILL_VERSION = "1.7.0"
 DAEMON_HOST = "127.0.0.1"
 DAEMON_PORT = 19222
 SESSION_STATE_FILE = Path.home() / ".gemini" / "gemini-web-agent-sessions.json"
@@ -145,7 +145,7 @@ def _short_model_name(raw: str) -> str:
     s = re.sub(r"\s+", " ", (raw or "")).strip()
     if not s:
         return ""
-    m = re.search(r"\b(gemini-[a-z0-9._-]+|lyria-[a-z0-9._-]+|gemma-[a-z0-9._-]+|deep-research-[a-z0-9._-]+)\b", s, re.IGNORECASE)
+    m = re.search(r"\b(gemini-[a-z0-9._-]+|lyria-[a-z0-9._-]+|gemma-[a-z0-9._-]+|deep-research-[a-z0-9._-]+|genie-[a-z0-9._-]+)\b", s, re.IGNORECASE)
     if m:
         return m.group(1)
     first_line = (raw or "").splitlines()[0].strip()
@@ -203,12 +203,15 @@ def _read_system_text(system_instruction: str, system_file: str) -> str:
 MODEL_OPTIONS = {
     "auto": ("bard-mode-option-8c46e95b1a07cecc", "自动"),
     "flash-lite": ("bard-mode-option-8c46e95b1a07cecc", "自动"),
-    "flash": ("bard-mode-option-56fdd199312815e2", "Hydrogen"),
-    "hydrogen": ("bard-mode-option-56fdd199312815e2", "Hydrogen"),
-    "4h": ("bard-mode-option-56fdd199312815e2", "Hydrogen"),
+    # 2026-12 实测：Web 端原 Hydrogen 槽位 (56fdd199312815e2) 已原地升级为 Helium，保留 hydrogen/4h 旧别名向后兼容
+    "flash": ("bard-mode-option-56fdd199312815e2", "Helium"),
+    "helium": ("bard-mode-option-56fdd199312815e2", "Helium"),
+    "4he": ("bard-mode-option-56fdd199312815e2", "Helium"),
+    "hydrogen": ("bard-mode-option-56fdd199312815e2", "Helium"),
+    "4h": ("bard-mode-option-56fdd199312815e2", "Helium"),
     "neon": ("bard-mode-option-e6fa609c3fa255c0", "Neon"),
     "4n": ("bard-mode-option-e6fa609c3fa255c0", "Neon"),
-    # Web 端已将 Argon/Pro 槽位升级替换为 4 Neon，保留旧别名向后兼容
+    # Web 端已将 Argon/Pro 槽位升级替换为 Neon，保留旧别名向后兼容
     "argon": ("bard-mode-option-e6fa609c3fa255c0", "Neon"),
     "4a": ("bard-mode-option-e6fa609c3fa255c0", "Neon"),
     "pro": ("bard-mode-option-e6fa609c3fa255c0", "Neon"),
@@ -315,8 +318,58 @@ def wait_gemini_ready(page, timeout_ms: int = 45000) -> None:
         pass
 
 
-def get_gemini_page(browser, new_tab: bool = True, tab_url_hint: str = "", bring_to_front: bool = True):
-    """获取或打开 Gemini 标签页；复用模式支持按历史会话 URL 重连。"""
+def _new_background_page(context, browser, bring_to_front: bool = False):
+    """创建标签页：默认通过 CDP Target.createTarget(background=true) 或 AgentLimb active=false 纯后台静默建页，不弹窗不抢焦点。"""
+    if bring_to_front or _is_agentlimb_page(browser):
+        if _is_agentlimb_page(browser):
+            try:
+                page = context.new_page(active=bool(bring_to_front))
+            except TypeError:
+                page = context.new_page()
+            if bring_to_front:
+                page.bring_to_front()
+            return page
+        page = context.new_page()
+        page.bring_to_front()
+        return page
+
+    cdp = None
+    try:
+        cdp = browser.new_browser_cdp_session()
+        created = cdp.send("Target.createTarget", {"url": "about:blank", "background": True})
+        target_id = created.get("targetId") if isinstance(created, dict) else None
+        if target_id:
+            deadline = time.time() + 3.0
+            while time.time() < deadline:
+                for cand in list(context.pages):
+                    pc = None
+                    try:
+                        pc = context.new_cdp_session(cand)
+                        info = pc.send("Target.getTargetInfo").get("targetInfo") or {}
+                        if info.get("targetId") == target_id:
+                            return cand
+                    except Exception:
+                        continue
+                    finally:
+                        if pc is not None:
+                            try:
+                                pc.detach()
+                            except Exception:
+                                pass
+                time.sleep(0.08)
+    except Exception:
+        pass
+    finally:
+        if cdp is not None:
+            try:
+                cdp.detach()
+            except Exception:
+                pass
+    return context.new_page()
+
+
+def get_gemini_page(browser, new_tab: bool = True, tab_url_hint: str = "", bring_to_front: bool = False):
+    """获取或打开 Gemini 标签页；默认后台静默建页，复用模式支持按历史会话 URL 重连。"""
     context = browser.contexts[0] if browser.contexts else browser.new_context()
     if new_tab and not tab_url_hint:
         if not _is_agentlimb_page(browser):
@@ -328,9 +381,7 @@ def get_gemini_page(browser, new_tab: bool = True, tab_url_hint: str = "", bring
                             page.bring_to_front()
                         wait_gemini_ready(page)
                         return page
-        page = context.new_page()
-        if bring_to_front:
-            page.bring_to_front()
+        page = _new_background_page(context, browser, bring_to_front=bring_to_front)
         page.goto("https://gemini.google.com/app", wait_until="domcontentloaded", timeout=45000)
         wait_gemini_ready(page)
         return page
@@ -362,9 +413,7 @@ def get_gemini_page(browser, new_tab: bool = True, tab_url_hint: str = "", bring
         elif tab_url_hint:
             raise RuntimeError(f"未找到匹配的 Gemini 标签页: {tab_url_hint}")
 
-    page = context.new_page()
-    if bring_to_front:
-        page.bring_to_front()
+    page = _new_background_page(context, browser, bring_to_front=bring_to_front)
     page.goto(target_url or "https://gemini.google.com/app", wait_until="domcontentloaded", timeout=45000)
     wait_gemini_ready(page)
     return page
@@ -798,10 +847,10 @@ def execute_ask(
     files: list[str] | None = None,
     code_folder: str = "",
     github_repo: str = "",
-    bring_to_front: bool = True,
+    bring_to_front: bool = False,
     _return_handle: bool = False,
 ) -> dict:
-    """在外部 Chrome 的 Gemini 网页中执行提问或异步任务（默认 Task 模式，支持文件/文件夹/GitHub 代码导入）。"""
+    """在外部 Chrome 的 Gemini 网页中执行提问或异步任务（默认 Task 模式，后台静默运行，支持文件/文件夹/GitHub 代码导入）。"""
     t0 = time.time()
     file_paths = _validate_files(files)
     page = get_gemini_page(browser, new_tab=new_tab, tab_url_hint=tab_url_hint, bring_to_front=bring_to_front)
@@ -812,7 +861,7 @@ def execute_ask(
     if is_fresh_chat:
         select_entry_mode(page, effective_entry)
 
-    chosen_model = model or ("hydrogen" if is_fresh_chat else "")
+    chosen_model = model or ("helium" if is_fresh_chat else "")
     if chosen_model:
         active_model = select_model(page, chosen_model)
     else:
@@ -930,7 +979,7 @@ def execute_ask(
         page.wait_for_timeout(1000)
         wait_response_complete(page, latest_resp, deadline)
 
-    if _is_agentlimb_page(page):
+    if bring_to_front and _is_agentlimb_page(page):
         page.bring_to_front()
     res = extract_latest_result(page)
     _save_last_session("gemini", res.get("url") or page.url, channel="a" if _is_agentlimb_page(page) else "")
@@ -943,10 +992,10 @@ def execute_ask(
     return res
 
 
-def execute_fetch(browser, tab_url_hint: str) -> dict:
+def execute_fetch(browser, tab_url_hint: str, bring_to_front: bool = False) -> dict:
     """回收异步任务或已有会话标签页的最新状态与结果。"""
-    page = get_gemini_page(browser, new_tab=False, tab_url_hint=tab_url_hint)
-    if _is_agentlimb_page(page):
+    page = get_gemini_page(browser, new_tab=False, tab_url_hint=tab_url_hint, bring_to_front=bring_to_front)
+    if bring_to_front and _is_agentlimb_page(page):
         page.bring_to_front()
     res = extract_latest_result(page)
     res["status"] = "running" if res.get("running") else "ok"
@@ -965,12 +1014,12 @@ def _parse_usage_block(text: str) -> dict:
 
 
 def execute_usage(browser) -> dict:
-    """打开临时标签页抓取 https://gemini.google.com/usage 网页端实时用量限额。"""
+    """打开后台临时标签页抓取 https://gemini.google.com/usage 网页端实时用量限额。"""
     ctx = browser.contexts[0] if browser.contexts else browser.new_context()
-    page = ctx.new_page()
+    page = _new_background_page(ctx, browser, bring_to_front=False)
     try:
         page.goto("https://gemini.google.com/usage", wait_until="domcontentloaded", timeout=30000)
-        page.locator('[data-testid="current-usage"], [data-usage-island-root]').first.wait_for(
+        page.locator('[data-testid="current-usage"], [data-testid="weekly-usage"]').first.wait_for(
             state="visible", timeout=20000
         )
         raw = page.evaluate(
@@ -1042,7 +1091,7 @@ def execute_task_network(browser, action: str = "status") -> dict:
         raise ValueError(f"不支持的 task-net action: {action}（仅支持 status | enable | disable）")
 
     ctx = browser.contexts[0] if browser.contexts else browser.new_context()
-    page = ctx.new_page()
+    page = _new_background_page(ctx, browser, bring_to_front=False)
     try:
         page.goto("https://gemini.google.com/gemini-spark", wait_until="domcontentloaded", timeout=30000)
         page.locator(_SPARK_NETWORK_SWITCH_SEL + ', button[role="switch"]').first.wait_for(
@@ -1099,43 +1148,72 @@ def execute_task_network(browser, action: str = "status") -> dict:
 
 
 AISTUDIO_MODEL_MAP = {
-    "neon": "Gemini 4 Neon",
-    "4n": "Gemini 4 Neon",
-    "hydrogen": "Gemini 4 Hydrogen",
-    "4h": "Gemini 4 Hydrogen",
-    "argon": "Gemini 4 Argon",
-    "4a": "Gemini 4 Argon",
+    "neon": "Gemini Neon",
+    "4n": "Gemini Neon",
+    "helium": "Gemini Helium",
+    "4he": "Gemini Helium",
+    "he": "Gemini Helium",
+    "hydrogen": "Gemini Hydrogen",
+    "4h": "Gemini Hydrogen",
+    "argon": "Gemini Neon",
+    "4a": "Gemini Neon",
+    "carbon": "Gemini Carbon",
+    "4c": "Gemini Carbon",
+    "nano": "Nano Banana 3",
+    "nano3": "Nano Banana 3",
+    "nano-3": "Nano Banana 3",
+    "nano2.1": "Nano Banana 2.1",
 }
 
 _AISTUDIO_MODEL_IDS = {
     "neon": "gemini-4-neon",
     "4n": "gemini-4-neon",
+    "helium": "gemini-helium",
+    "4he": "gemini-helium",
+    "he": "gemini-helium",
     "hydrogen": "gemini-4-hydrogen",
     "4h": "gemini-4-hydrogen",
-    "argon": "gemini-4-argon",
-    "4a": "gemini-4-argon",
+    # Argon 已于 2026-12-15 弃用并从 Playground/Build 移除，默认映射至非 Paid 旗舰 Neon
+    "argon": "gemini-4-neon",
+    "4a": "gemini-4-neon",
+    "carbon": "gemini-4-carbon",
+    "4c": "gemini-4-carbon",
     "flash": "gemini-3.8-flash",
     "flash-lite": "gemini-3.5-flash-lite",
-    "decision": "gemini-decision-1",
-    "nano": "gemini-nano-banana-2.1",
+    "decision": "gemini-decision-2",
+    "decision2": "gemini-decision-2",
+    "decision1": "gemini-decision-1",
+    "nano": "gemini-nano-banana-3",
+    "nano3": "gemini-nano-banana-3",
+    "nano-3": "gemini-nano-banana-3",
     "nano2.1": "gemini-nano-banana-2.1",
     "nano-pro": "gemini-3-pro-image",
     "nano2": "gemini-3.1-flash-image",
     "nano-lite": "gemini-3.1-flash-lite-image",
     "omni": "gemini-omni-1.2-flash",
     "omni1.2": "gemini-omni-1.2-flash",
-    "omni1.1": "gemini-omni-1.1-flash",
+    "omni1.1": "gemini-omni-1.2-flash",
     "tts": "gemini-3.8-flash-tts",
     "flash-tts": "gemini-3.8-flash-tts",
     "tts-lite": "gemini-3.8-flash-lite-tts",
-    "lyria": "lyria-3.5",
+    "lyria": "lyria-4",
+    "lyria4": "lyria-4",
+    "music": "lyria-4",
     "lyria3.5": "lyria-3.5",
-    "music": "lyria-3.5",
     "lyria-pro": "lyria-3-pro-preview",
     "lyria-clip": "lyria-3-clip-preview",
     "research": "deep-research-preview-04-2026",
     "research-max": "deep-research-max-preview-04-2026",
-    "transcribe": "gemini-3.5-transcribe",
+    "transcribe": "gemini-transcribe-1",
+    "transcribe1": "gemini-transcribe-1",
+    "transcribe3.5": "gemini-3.5-transcribe",
+    "live": "gemini-live-1",
+    "live1": "gemini-live-1",
+    "live-duplex": "gemini-live-duplex-1",
+    "live-translate": "gemini-4-live-translate",
+    "transcribe-live": "gemini-transcribe-live-1",
+    "genie": "genie-4",
+    "genie4": "genie-4",
     "gemma-31b": "gemma-4-31b-it",
     "gemma-26b": "gemma-4-26b-a4b-it",
 }
@@ -1146,7 +1224,7 @@ def _resolve_aistudio_model_id(model: str) -> str:
     key = model.strip().lower()
     if key in _AISTUDIO_MODEL_IDS:
         return _AISTUDIO_MODEL_IDS[key]
-    if key.startswith(("gemini-", "lyria-", "deep-research-", "gemma-", "antigravity-")):
+    if key.startswith(("gemini-", "lyria-", "deep-research-", "gemma-", "antigravity-", "genie-")):
         return key
     return ""
 
@@ -1168,9 +1246,9 @@ def _get_aistudio_page(
     new_tab: bool = True,
     tab_url_hint: str = "",
     required_path: str = "/prompts",
-    bring_to_front: bool = True,
+    bring_to_front: bool = False,
 ):
-    """获取或新建 AI Studio 标签页；复用模式支持优先选已有同类型对话并按历史 URL 重连。"""
+    """获取或新建 AI Studio 标签页；默认后台静默建页，复用模式支持优先选已有同类型对话并按历史 URL 重连。"""
     context = browser.contexts[0] if browser.contexts else browser.new_context()
     if not new_tab or tab_url_hint:
         matched_pages = [
@@ -1201,9 +1279,7 @@ def _get_aistudio_page(
             elif tab_url_hint:
                 raise RuntimeError(f"未找到匹配的 AI Studio 标签页: {tab_url_hint}")
 
-    page = context.new_page()
-    if bring_to_front:
-        page.bring_to_front()
+    page = _new_background_page(context, browser, bring_to_front=bring_to_front)
     page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
     page.locator(ready_selector).first.wait_for(state="visible", timeout=30000)
     # 从容等待前端鉴权、项目配置与风控脚本水合完成（像真人浏览那样留足初始停顿）
@@ -1644,9 +1720,10 @@ def _save_blob_url(page, blob_url: str, out_dir: Path, prefix: str, default_ext:
     return _save_data_url(data_url, out_dir, prefix, default_ext=default_ext)
 
 
-def _aistudio_extract_playground_result(page, download_dir: str = "") -> dict:
-    """触发虚拟滚动渲染并提取最后一轮模型回答与生成媒体（图片/视频）。"""
-    page.bring_to_front()
+def _aistudio_extract_playground_result(page, download_dir: str = "", bring_to_front: bool = False) -> dict:
+    """触发虚拟滚动渲染并提取最后一轮模型回答与生成媒体（默认不切前台抢焦点）。"""
+    if bring_to_front:
+        page.bring_to_front()
     turns = page.locator("ms-chat-turn")
     if turns.count() > 0:
         turns.last.scroll_into_view_if_needed()
@@ -1838,17 +1915,18 @@ def _aistudio_run_tts(
 
 
 _AISTUDIO_FALLBACK_ORDER = {
-    "gemini-4-hydrogen": "gemini-4-neon",
-    "gemini-4-neon": "gemini-4-hydrogen",
+    "gemini-helium": "gemini-4-neon",
+    "gemini-4-neon": "gemini-helium",
+    "gemini-4-hydrogen": "gemini-helium",
     "gemini-4-argon": "gemini-4-neon",
-    "gemini-3.8-flash": "gemini-4-hydrogen",
+    "gemini-3.8-flash": "gemini-helium",
 }
 
 
 _CROSS_CHANNEL_FALLBACK_HINTS = {
     "aistudio": "建议切换备用额度：当前 AI Studio 暂不可用/高负载限流，建议改派 Gemini Web（gemini.google.com/app 的 `ask --entry task / chat` 使用独立 Pro 额度池与云端 Linux 主机），或查看本地 Antigravity / 其他客户端可用额度。",
     "gemini": "建议切换备用额度：当前 Gemini Web 额度已近见底或暂不可用，建议改用 AI Studio Playground（aistudio.google.com `key_off` 独立免费额度池）或本地模型额度。",
-    "flow": "建议切换备用额度：当前 Google Flow 点数不足或暂不可用，生图可改走 AI Studio Playground（`--model nano2.1`），生视频可改用 AI Studio `omni1.2`（走 key_off 独立额度不扣 Flow 点数）。",
+    "flow": "建议切换备用额度：当前 Google Flow 点数不足或暂不可用，生图可改走 AI Studio Playground（`--model nano3` 或 `nano2.1`），生视频可改用 AI Studio `omni1.2`（走 key_off 独立额度不扣 Flow 点数）。",
 }
 
 
@@ -1904,16 +1982,16 @@ def execute_playground(
     include_thoughts: bool = False,
     title: str = "",
     fallback_model: str = "auto",
-    bring_to_front: bool = True,
+    bring_to_front: bool = False,
     _return_handle: bool = False,
     _tried_fallback: bool = False,
 ) -> dict:
-    """在 AI Studio Playground 全工作台执行对话/生图/生视频/Lyria音乐/TTS配音/Deep Research。"""
+    """在 AI Studio Playground 全工作台执行对话/生图/生视频/Lyria音乐/TTS配音/Deep Research（默认后台静默）。"""
     t0 = time.time()
     file_paths = _validate_files(files)
     sys_text = _read_system_text(system_instruction, system_file)
     explicit_model = (model or "").strip()
-    nav_model = explicit_model or "hydrogen"
+    nav_model = explicit_model or "helium"
     model_id = _resolve_aistudio_model_id(nav_model)
     target_url = (
         f"https://aistudio.google.com/prompts/new_chat?model={model_id}"
@@ -1950,7 +2028,7 @@ def execute_playground(
 
     before_turns = page.locator("ms-chat-turn").count()
     is_fresh_session = before_turns == 0 and "/new_chat" in cur_url
-    need_model_pick = explicit_model or ("hydrogen" if is_fresh_session else "")
+    need_model_pick = explicit_model or ("helium" if is_fresh_session else "")
     if need_model_pick and (not new_tab or not model_id or (model_id not in cur_url)):
         active_model = _short_model_name(_aistudio_select_playground_model(page, need_model_pick))
     else:
@@ -2057,7 +2135,7 @@ def execute_playground(
     else:
         raise TimeoutError(f"等待 AI Studio Playground 输出超时。{_cross_channel_fallback_hint('aistudio')}")
 
-    extracted = _aistudio_extract_playground_result(page, download_dir=download_dir)
+    extracted = _aistudio_extract_playground_result(page, download_dir=download_dir, bring_to_front=bring_to_front)
     _aistudio_wait_saved_url(page, timeout_sec=5.0)
     set_title = _aistudio_set_prompt_title(page, title) if title else ""
     _save_last_session("aistudio", page.url, channel="a" if _is_agentlimb_page(page) else "")
@@ -2211,9 +2289,11 @@ def _aistudio_build_configure(page, model: str = "", framework: str = "") -> Non
         fallback = ""
         if not allow_paid:
             if "neon" in resolved.lower():
-                fallback = "Gemini 4 Argon"
+                fallback = "Gemini Helium"
+            elif "helium" in resolved.lower():
+                fallback = "Gemini Hydrogen"
             elif "argon" in resolved.lower():
-                fallback = "Gemini 4 Hydrogen"
+                fallback = "Gemini Helium"
         _pick_mat_select(
             page.locator('mat-select[aria-label="Select the model for chat"]').first,
             resolved,
@@ -2292,8 +2372,9 @@ def execute_build(
     extract: bool = False,
     async_send: bool = False,
     timeout_sec: int = 300,
+    bring_to_front: bool = False,
 ) -> dict:
-    """在 AI Studio Build (aistudio.google.com/apps) 创建/修改应用，或导出项目 ZIP。"""
+    """在 AI Studio Build (aistudio.google.com/apps) 创建/修改应用，或导出项目 ZIP（默认后台静默）。"""
     if not prompt and not download_dir:
         raise ValueError("build 命令至少需要提供 --prompt 或 --download-dir")
 
@@ -2316,6 +2397,7 @@ def execute_build(
         new_tab=not bool(app_url),
         tab_url_hint=app_url,
         required_path="/apps",
+        bring_to_front=bring_to_front,
     )
 
     if prompt:
@@ -2412,7 +2494,9 @@ def execute_build(
 
 
 FLOW_MODEL_ALIASES = {
-    "nano": "Nano Banana 2.1",
+    "nano": "Nano Banana 3",
+    "nano3": "Nano Banana 3",
+    "nano-3": "Nano Banana 3",
     "nano2.1": "Nano Banana 2.1",
     "nano-2.1": "Nano Banana 2.1",
     "nano-pro": "Nano Banana Pro",
@@ -2424,9 +2508,9 @@ FLOW_MODEL_ALIASES = {
 
 
 def execute_flow_usage(browser) -> dict:
-    """打开临时标签页读取 https://flow.google.com/ 右上角 Google Flow 独立点数与重置时间。"""
+    """打开后台临时标签页读取 https://flow.google.com/ 右上角 Google Flow 独立点数与重置时间。"""
     ctx = browser.contexts[0] if browser.contexts else browser.new_context()
-    page = ctx.new_page()
+    page = _new_background_page(ctx, browser, bring_to_front=False)
     try:
         page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=30000)
         acc = page.locator('.header-user-button, [aria-label="账号详情"], [aria-label*="Account" i]').first
@@ -2692,10 +2776,10 @@ def execute_flow(
     download_dir: str = "",
     async_send: bool = False,
     timeout_sec: int = 240,
-    bring_to_front: bool = True,
+    bring_to_front: bool = False,
     _return_handle: bool = False,
 ) -> dict:
-    """在 Google Flow (flow.google.com) 使用独立点数池生成图片（Nano Banana 2.1 为 0 点）或视频（Omni 1.2 Flash / Veo 3.1 - Lite）。"""
+    """在 Google Flow (flow.google.com) 使用独立点数池生成图片（Nano Banana 3 / 2.1）或视频（Omni 1.2 Flash / Veo 3.1 - Lite），默认后台静默。"""
     t0 = time.time()
     ctx = browser.contexts[0] if browser.contexts else browser.new_context()
 
@@ -2708,14 +2792,10 @@ def execute_flow(
                     page.bring_to_front()
                 break
         if page is None:
-            page = ctx.new_page()
-            if bring_to_front:
-                page.bring_to_front()
+            page = _new_background_page(ctx, browser, bring_to_front=bring_to_front)
             page.goto(project_url, wait_until="domcontentloaded", timeout=30000)
     else:
-        page = ctx.new_page()
-        if bring_to_front:
-            page.bring_to_front()
+        page = _new_background_page(ctx, browser, bring_to_front=bring_to_front)
         page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=30000)
         new_proj = page.locator('button:has-text("新建项目"), button:has-text("New project")').first
         new_proj.wait_for(state="visible", timeout=25000)
@@ -2806,7 +2886,7 @@ def execute_flow(
     else:
         raise TimeoutError(f"等待 Google Flow 生成{media}超时。")
 
-    if _is_agentlimb_page(page) and download_dir:
+    if bring_to_front and _is_agentlimb_page(page) and download_dir:
         page.bring_to_front()
     saved_files = (
         _flow_download_latest(page, new_urls, download_dir=download_dir, resolution=resolution, media=media)
@@ -2927,6 +3007,7 @@ def execute_wave(
     poll_interval_sec: float = 1.5,
     stagger_sec: float = 3.5,
     resume: bool = False,
+    bring_to_front: bool = False,
 ) -> dict:
     """
     高速并发波次引擎：单次调用内将多个员工任务并发发射至独立标签页，
@@ -3011,7 +3092,7 @@ def execute_wave(
                     max_output=not bool(task.get("no_max_output")),
                     include_thoughts=bool(task.get("include_thoughts")),
                     title=title_str,
-                    bring_to_front=True,
+                    bring_to_front=bring_to_front,
                     _return_handle=True,
                 )
             elif site in ("gemini_task", "gemini", "gemini_chat", "task", "chat"):
@@ -3020,7 +3101,7 @@ def execute_wave(
                     browser,
                     prompt=prompt,
                     entry=eff_entry,
-                    model=model or ("hydrogen" if force_new_tab else ""),
+                    model=model or ("helium" if force_new_tab else ""),
                     tool=task.get("tool"),
                     thinking=task.get("thinking"),
                     new_tab=force_new_tab,
@@ -3030,7 +3111,7 @@ def execute_wave(
                     files=files_resolved or None,
                     code_folder=folder_resolved,
                     github_repo=github_repo,
-                    bring_to_front=True,
+                    bring_to_front=bring_to_front,
                     _return_handle=True,
                 )
             elif site == "flow":
@@ -3038,7 +3119,7 @@ def execute_wave(
                     browser,
                     prompt=prompt,
                     media=str(task.get("media") or "image"),
-                    model=model or "Nano Banana 2.1",
+                    model=model or "Nano Banana 3",
                     aspect=str(task.get("aspect") or "16:9"),
                     count=int(task.get("count") or 1),
                     resolution=str(task.get("resolution") or ""),
@@ -3047,7 +3128,7 @@ def execute_wave(
                     download_dir=download_dir_resolved,
                     async_send=True,
                     timeout_sec=int(task.get("timeout_sec") or timeout_sec),
-                    bring_to_front=True,
+                    bring_to_front=bring_to_front,
                     _return_handle=True,
                 )
             elif site == "build":
@@ -3063,6 +3144,7 @@ def execute_wave(
                     extract=bool(task.get("extract", True)),
                     async_send=bool(task.get("async_send", False)),
                     timeout_sec=int(task.get("timeout_sec") or max(timeout_sec, 300)),
+                    bring_to_front=bring_to_front,
                 )
                 execute_roster(
                     action="set",
@@ -3177,7 +3259,7 @@ def execute_wave(
                         still_pending.append(item)
                         continue
 
-                    extracted = _aistudio_extract_playground_result(page, download_dir=item["download_dir"])
+                    extracted = _aistudio_extract_playground_result(page, download_dir=item["download_dir"], bring_to_front=bring_to_front)
                     _aistudio_wait_saved_url(page, timeout_sec=5.0)
                     if item["title"]:
                         _aistudio_set_prompt_title(page, item["title"])
@@ -3261,7 +3343,7 @@ def execute_wave(
                     if not new_urls:
                         still_pending.append(item)
                         continue
-                    if _is_agentlimb_page(page) and item["download_dir"]:
+                    if bring_to_front and _is_agentlimb_page(page) and item["download_dir"]:
                         page.bring_to_front()
                     saved_files = (
                         _flow_download_latest(
@@ -3311,7 +3393,8 @@ def execute_wave(
                         if (time.time() - item["started_at"]) >= 12.0:
                             item["_al_nudged"] = True
                             try:
-                                page.bring_to_front()
+                                if bring_to_front:
+                                    page.bring_to_front()
                                 tb = page.locator('div[role="textbox"]').first
                                 if tb.count() > 0 and (tb.inner_text() or "").strip():
                                     sb = page.locator(
@@ -3336,7 +3419,7 @@ def execute_wave(
                         still_pending.append(item)
                         continue
 
-                    if _is_agentlimb_page(page):
+                    if bring_to_front and _is_agentlimb_page(page):
                         page.bring_to_front()
                         st = page.evaluate(DOM_STATUS_EVAL_JS)
                         text_body = st.get("text") or st.get("answer") or text_body
@@ -3480,9 +3563,14 @@ def run_daemon(port_override: int | None = None, bind_port: int = DAEMON_PORT) -
                         files=body.get("files"),
                         code_folder=body.get("code_folder", ""),
                         github_repo=body.get("github_repo", ""),
+                        bring_to_front=bool(body.get("bring_to_front", False)),
                     )
                 elif path == "/fetch":
-                    box["result"] = execute_fetch(browser, tab_url_hint=body.get("tab_url_hint", ""))
+                    box["result"] = execute_fetch(
+                        browser,
+                        tab_url_hint=body.get("tab_url_hint", ""),
+                        bring_to_front=bool(body.get("bring_to_front", False)),
+                    )
                 elif path == "/usage":
                     box["result"] = execute_usage(browser)
                 elif path == "/playground":
@@ -3503,6 +3591,7 @@ def run_daemon(port_override: int | None = None, bind_port: int = DAEMON_PORT) -
                         include_thoughts=body.get("include_thoughts", False),
                         title=body.get("title", ""),
                         fallback_model=body.get("fallback_model", "auto"),
+                        bring_to_front=bool(body.get("bring_to_front", False)),
                     )
                 elif path == "/wave":
                     box["result"] = execute_wave(
@@ -3515,6 +3604,7 @@ def run_daemon(port_override: int | None = None, bind_port: int = DAEMON_PORT) -
                         poll_interval_sec=body.get("poll_interval_sec", 1.5),
                         stagger_sec=body.get("stagger_sec", 3.5),
                         resume=bool(body.get("resume", False)),
+                        bring_to_front=bool(body.get("bring_to_front", False)),
                     )
                 elif path == "/task-net":
                     box["result"] = execute_task_network(browser, action=body.get("action", "status"))
@@ -3539,6 +3629,7 @@ def run_daemon(port_override: int | None = None, bind_port: int = DAEMON_PORT) -
                         extract=body.get("extract", False),
                         async_send=body.get("async_send", False),
                         timeout_sec=body.get("timeout_sec", 300),
+                        bring_to_front=bool(body.get("bring_to_front", False)),
                     )
                 elif path == "/flow-usage":
                     box["result"] = execute_flow_usage(browser)
@@ -3556,6 +3647,7 @@ def run_daemon(port_override: int | None = None, bind_port: int = DAEMON_PORT) -
                         download_dir=body.get("download_dir", ""),
                         async_send=body.get("async_send", False),
                         timeout_sec=body.get("timeout_sec", 240),
+                        bring_to_front=bool(body.get("bring_to_front", False)),
                     )
                 else:
                     box["error"] = f"未知路径: {path}"
@@ -4342,6 +4434,7 @@ def _add_channel_flags(p) -> None:
         help="执行通道: auto(默认优先通道 B，未配置时自动走 AgentLimb Bridge) | a(强制走 AgentLimb Bridge) | b(强制走 CDP)",
     )
     p.add_argument("--browser-profile", default="", help="多 Chrome 配置文件连接 AgentLimb 时指定目标 Profile ID/标签")
+    p.add_argument("--foreground", action="store_true", help="显式将目标标签页切到前台（默认纯后台静默运行，不弹标签栏、不抢焦点）")
 
 
 def _doctor_probe_browser(browser, skip_flow: bool = False) -> dict:
@@ -4683,7 +4776,7 @@ def _handle_mcp_tool_call(
             "/playground",
             {
                 "prompt": a["prompt"],
-                "model": a.get("model", "hydrogen"),
+                "model": a.get("model", "helium"),
                 "new_tab": True,
                 "thinking_level": a.get("thinking_level", "high"),
                 "title": a.get("title", ""),
@@ -4693,7 +4786,7 @@ def _handle_mcp_tool_call(
             lambda b: execute_playground(
                 b,
                 prompt=a["prompt"],
-                model=str(a.get("model") or "hydrogen"),
+                model=str(a.get("model") or "helium"),
                 new_tab=True,
                 thinking_level=str(a.get("thinking_level") or "high"),
                 title=str(a.get("title") or ""),
@@ -4864,7 +4957,7 @@ def main() -> None:
     p_ask.add_argument("--prompt", "-p", default="", help="提问或任务描述")
     p_ask.add_argument("--prompt-file", default="", help="从本地文件读取长 Prompt（避免命令行转义）")
     p_ask.add_argument("--entry", choices=["", "chat", "task"], default="", help="入口: task(默认) | chat(对话；传 --tool/--thinking 时自动切 chat)")
-    p_ask.add_argument("--model", "-m", default="", help="模型: hydrogen(新会话默认) | neon | carbon | auto（复用会话不传则保持原模型）")
+    p_ask.add_argument("--model", "-m", default="", help="模型: helium(新会话默认) | neon | hydrogen(旧别名) | carbon | auto（复用会话不传则保持原模型）")
     p_ask.add_argument("--tool", "-t", default=None, help="对话模式工具: Deep Research | Canvas | 制作图片 | 制作视频 | 制作音乐")
     p_ask.add_argument("--thinking", default=None, help="思考等级: 低 | 中 | 高")
     p_ask.add_argument("--file", dest="files", action="append", default=[], help="无弹窗上传本地附件（可多次传入）")
@@ -4905,7 +4998,7 @@ def main() -> None:
         "--model",
         "-m",
         default="",
-        help="模型别名或ID: hydrogen(新会话默认) | neon | argon | nano2.1 | omni1.2 | lyria | tts | research 等（复用不传则保持原模型）",
+        help="模型别名或ID: helium(新会话默认) | neon | hydrogen | decision | nano3 | nano2.1 | omni1.2 | lyria(lyria-4) | tts | transcribe | research 等（复用不传则保持原模型）",
     )
     p_pg.add_argument("--title", default="", help="设置 AI Studio 会话标题（同步至 Google Drive 便于下游 Gemini Task 直接拉取）")
     p_pg.add_argument("--fallback-model", default="auto", help="遇 503 高负载拥堵时的备选模型退避降级（auto | none | 模型别名）")
@@ -4946,7 +5039,7 @@ def main() -> None:
     p_build.add_argument("--prompt", "-p", default="", help="整套应用需求或修改指令（可省略以仅导出已有项目）")
     p_build.add_argument("--app-url", default="", help="已有 AI Studio Build 应用 URL（用于迭代或直接导出 ZIP）")
     p_build.add_argument("--mode", default="max", choices=["", "default", "plan", "max"], help="Build 模式: max(默认最高可用) | plan | default")
-    p_build.add_argument("--model", "-m", default="neon", help="聊天模型: neon(默认最新非Paid最强) | argon | hydrogen")
+    p_build.add_argument("--model", "-m", default="neon", help="聊天模型: neon(默认最新非Paid最强) | helium | hydrogen")
     p_build.add_argument("--framework", default="", help="目标框架: React | Next.js | Angular | XR Blocks | Android")
     p_build.add_argument("--download-dir", default="", help="下载项目 ZIP 的本地目录")
     p_build.add_argument("--extract", action="store_true", help="下载 ZIP 后自动解压到同名目录")
@@ -4964,7 +5057,7 @@ def main() -> None:
     p_flow = sub.add_parser("flow", help="在 Google Flow (flow.google.com) 生成图片或视频（首选入口）")
     p_flow.add_argument("--prompt", "-p", required=True, help="生图或生视频提示词")
     p_flow.add_argument("--media", choices=["image", "video"], default="image", help="媒体类型: image(生图) | video(生视频)")
-    p_flow.add_argument("--model", "-m", default="", help="模型: Nano Banana 2.1 | Nano Banana Pro | Omni 1.2 Flash | Veo 3.1 - Lite 等")
+    p_flow.add_argument("--model", "-m", default="", help="模型: Nano Banana 3 | Nano Banana 2.1 | Nano Banana Pro | Omni 1.2 Flash | Veo 3.1 - Lite 等")
     p_flow.add_argument("--aspect", default="16:9", choices=["16:9", "4:3", "1:1", "3:4", "9:16"], help="画幅比例")
     p_flow.add_argument("--count", type=int, default=1, choices=[1, 2, 3, 4], help="生成数量（默认 1，节省点数）")
     p_flow.add_argument("--resolution", default="", help="视频分辨率 (360p|720p) 或图片下载清晰度 (1K|2K)")
@@ -5087,6 +5180,7 @@ def main() -> None:
             "poll_interval_sec": args.poll_interval,
             "stagger_sec": args.stagger,
             "resume": args.resume,
+            "bring_to_front": bool(args.foreground),
         }
         res = _exec_browser(
             args.port,
@@ -5102,6 +5196,7 @@ def main() -> None:
                 poll_interval_sec=args.poll_interval,
                 stagger_sec=args.stagger,
                 resume=args.resume,
+                bring_to_front=bool(args.foreground),
             ),
             channel=args.channel,
             browser_profile=args.browser_profile,
@@ -5186,6 +5281,7 @@ def main() -> None:
             "files": args.files,
             "code_folder": args.folder,
             "github_repo": args.github,
+            "bring_to_front": bool(args.foreground),
         }
         res = _exec_browser(
             args.port,
@@ -5205,6 +5301,7 @@ def main() -> None:
                 files=args.files,
                 code_folder=args.folder,
                 github_repo=args.github,
+                bring_to_front=bool(args.foreground),
             ),
             channel=args.channel,
             browser_profile=args.browser_profile,
@@ -5230,8 +5327,8 @@ def main() -> None:
         res = _exec_browser(
             args.port,
             "/fetch",
-            {"tab_url_hint": args.tab_hint},
-            lambda b: execute_fetch(b, tab_url_hint=args.tab_hint),
+            {"tab_url_hint": args.tab_hint, "bring_to_front": bool(args.foreground)},
+            lambda b: execute_fetch(b, tab_url_hint=args.tab_hint, bring_to_front=bool(args.foreground)),
             channel=args.channel,
             browser_profile=args.browser_profile,
         )
@@ -5315,6 +5412,7 @@ def main() -> None:
             "include_thoughts": args.with_thoughts,
             "title": args.title,
             "fallback_model": args.fallback_model,
+            "bring_to_front": bool(args.foreground),
         }
         res = _exec_browser(
             args.port,
@@ -5337,6 +5435,7 @@ def main() -> None:
                 include_thoughts=args.with_thoughts,
                 title=args.title,
                 fallback_model=args.fallback_model,
+                bring_to_front=bool(args.foreground),
             ),
             channel=args.channel,
             browser_profile=args.browser_profile,
@@ -5396,6 +5495,7 @@ def main() -> None:
             "extract": args.extract,
             "async_send": args.async_send,
             "timeout_sec": args.timeout,
+            "bring_to_front": bool(args.foreground),
         }
         res = _exec_browser(
             args.port,
@@ -5412,6 +5512,7 @@ def main() -> None:
                 extract=args.extract,
                 async_send=args.async_send,
                 timeout_sec=args.timeout,
+                bring_to_front=bool(args.foreground),
             ),
             channel=args.channel,
             browser_profile=args.browser_profile,
@@ -5437,6 +5538,7 @@ def main() -> None:
             "download_dir": args.download_dir,
             "async_send": args.async_send,
             "timeout_sec": args.timeout,
+            "bring_to_front": bool(args.foreground),
         }
         res = _exec_browser(
             args.port,
@@ -5455,6 +5557,7 @@ def main() -> None:
                 download_dir=args.download_dir,
                 async_send=args.async_send,
                 timeout_sec=args.timeout,
+                bring_to_front=bool(args.foreground),
             ),
             channel=args.channel,
             browser_profile=args.browser_profile,
@@ -5465,7 +5568,7 @@ def main() -> None:
                 roster_file=args.roster_file,
                 role=args.role,
                 site="flow",
-                model=args.model or "Nano Banana 2.1",
+                model=args.model or "Nano Banana 3",
                 url=str(res.get("project_url") or res.get("url") or ""),
                 status="running" if args.async_send else "done",
             )

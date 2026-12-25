@@ -2,10 +2,11 @@
 name: gemini-web-agent
 description: >-
   将本地配额留给核心决策，把海量生成、沙盒研发与多模态重活全部外包给外部 Chrome 员工标签页（默认以 AgentLimb 复用日常 Chrome 为免重登稳妥托底，若用户已启用独立 Profile / CDP 则自动切换高速通道 B `wave` 并发引擎；兼顾双模自适应总监 + Google Drive 云端共享总线 + Import Code + 审计门禁）：
-  (1) aistudio.google.com Playground (key_off 免费纯文本大脑：总监/架构/审稿/文案，自动存 Google Drive 供下游 Task 直接拉取；按快慢调 minimal/low/medium/high/extra_high；另有 Lyria 3.5 配乐、3.8 Flash TTS 配音、Omni 1.2 视频、Nano Banana 2.1 生图)；
+  (1) aistudio.google.com Playground (key_off 免费纯文本大脑：总监/架构/审稿/文案，自动存 Google Drive 供下游 Task 直接拉取；主力为 4 Neon 与取代 Hydrogen 的 Gemini Helium；按快慢调 minimal/low/medium/high/extra_high；另有 Lyria 4 配乐、3.8 Flash TTS 配音、Omni 1.2 视频、Nano Banana 3 原生透明通道生图)；
   (2) gemini.google.com/app 专注 `任务 (Task)`（自带 Debian 12 云端 Linux 主机：预装 python3/node/gcc/ffmpeg/libreoffice/chromium/PIL/cv2/pandas/pydub；在 `gemini.google.com/gemini-spark` 开启“允许远程计算机访问网络”后可联网装包/调 API 独立完活，支持 Google Drive 读取与 More uploads -> Import code 导入本地文件夹/GitHub 仓库）；
-  (3) aistudio.google.com/apps Build（整站外包团队：MAX + 4 Neon，必带防擅自加料契约）；
-  (4) flow.google.com 独立点数池（Nano Banana 2.1 生图 0 点数 + x1 + 2K）。
+  (3) aistudio.google.com/apps Build（整站外包团队：MAX + Gemini Neon，必带防擅自加料契约）；
+  (4) flow.google.com 独立点数池（Nano Banana 3 / 2.1 生图 + x1 + 2K）。
+  默认全程后台静默操作（SW_SHOWMINNOACTIVE 最小化启动 + CDP background=true 建页，不弹出标签栏覆盖用户屏幕，可选 --foreground）。
   当用户提到“网页端 Gemini”、“Google Flow”、“Flow”、“AI Studio”、“Playground”、“Build模式”、“Lyria”、“TTS配音”、“生图”、“生视频”、“生音乐”、“利用网页版额度”、“省额度”、“任务模式”、“异步 agent”、“多标签页协作/分角色团队”时激活。
 ---
 
@@ -40,10 +41,10 @@ description: >-
 
 | 部门渠道 | 定位与分工 | 关键参数 / 能力边界（务必写入工单） |
 | :--- | :--- | :--- |
-| **AI Studio Playground**<br>(`/prompts/new_chat?model=<id>`, `key_off`) | **纯文本大脑组**（`4 Neon` / 快手 `4 Hydrogen` / `deep-research-preview-04-2026`） | **Thinking Level 调速**：快活 `low`/`medium`；常规研发 `high`；复杂架构 `extra_high`。Output 拉 `1048576`；代码要求输出单个 JSON `{相对路径: 内容}`（通道 B 传 `unpack_json_dir` 自动解包落盘）。**传 `--title "[项目] 角色"` 同步命名到 Google Drive**。 |
-| **Gemini Web `任务 (Task)`**<br>(`gemini.google.com/app`, 弃用 Web 聊天) | **云端 Linux 主机实战员工**（主程/自测用 **`4 Neon`**；后期/清洗用 **`4 Hydrogen`**） | **Debian 12 云主机（2C / 7.8G / 19G，跨任务持久化）**：预装 `python3 3.11`、`node 18`、`gcc 12`、`git`、`ffmpeg 5.1`、`libreoffice 7.4`、`chromium 156`、`PIL`、`cv2`、`pydub`、`pandas`、`matplotlib`。<br>**网络开关（`gemini.google.com/gemini-spark`）**：开启“允许远程计算机访问网络”即可联网 `pip/npm install` 与调外部 API 独立跑通重活（**安全红线：联网状态下所有任务共用该远程主机，严禁传入 API Key、私钥或敏感机密数据**；关闭开关则退回离线沙盒）；无 `zip` CLI（须用 **Python `zipfile`** 打包）。 |
-| **AI Studio Build** (`/apps`) | **整包外包公司**（仅从零建整站 Web） | 选 `MAX` + `Gemini 4 Neon`，工单必附《防擅自加料契约》锁定文件清单与接口。 |
-| **Flow + AI Studio 音频台** | **零成本素材工厂**（再可交 Task 后期） | 生图走 **`flow.google.com`**（`Nano Banana 2.1`，0 点数 `x1`，下 `1K/2K`）；音乐 `/new_music?model=lyria-3.5`；配音 `/generate-speech?model=gemini-3.8-flash-tts`；视频 `gemini-omni-1.2-flash`。 |
+| **AI Studio Playground**<br>(`/prompts/new_chat?model=<id>`, `key_off`) | **纯文本大脑组**（`Gemini Neon` / 极速主力 `Gemini Helium` / `deep-research-preview-04-2026`） | **Thinking Level 调速**：快活 `low`/`medium`；常规研发 `high`；复杂架构 `extra_high`。Output 拉 `1048576`；代码要求输出单个 JSON `{相对路径: 内容}`（通道 B 传 `unpack_json_dir` 自动解包落盘）。**传 `--title "[项目] 角色"` 同步命名到 Google Drive**。 |
+| **Gemini Web `任务 (Task)`**<br>(`gemini.google.com/app`, 弃用 Web 聊天) | **云端 Linux 主机实战员工**（主程/自测用 **`Neon`**；日常/后期/清洗用 **`Helium`**） | **Debian 12 云主机（2C / 7.8G / 19G，跨任务持久化）**：预装 `python3 3.11`、`node 18`、`gcc 12`、`git`、`ffmpeg 5.1`、`libreoffice 7.4`、`chromium 156`、`PIL`、`cv2`、`pydub`、`pandas`、`matplotlib`。<br>**网络开关（`gemini.google.com/gemini-spark`）**：开启“允许远程计算机访问网络”即可联网 `pip/npm install` 与调外部 API 独立跑通重活（**安全红线：联网状态下所有任务共用该远程主机，严禁传入 API Key、私钥或敏感机密数据**；关闭开关则退回离线沙盒）；无 `zip` CLI（须用 **Python `zipfile`** 打包）。 |
+| **AI Studio Build** (`/apps`) | **整包外包公司**（仅从零建整站 Web） | 选 `MAX` + `Gemini Neon`（备选 `Gemini Helium`），工单必附《防擅自加料契约》锁定文件清单与接口。 |
+| **Flow + AI Studio 音频台** | **多模态素材工厂**（再可交 Task 后期） | 生图走 **`flow.google.com`** 或 AI Studio（**`Nano Banana 3`** 原生透明通道，备选 `Nano Banana 2.1`，`x1`，下 `1K/2K`；Flow 注意核对面板点数）；音乐 `/new_music?model=lyria-4`（48kHz/5min/分轨编辑；图生曲退回 `lyria-3.5`）；配音 `/generate-speech?model=gemini-3.8-flash-tts`；视频 `gemini-omni-1.2-flash`。 |
 
 ### 【两大免中转协作红利（强烈优先利用）】
 1. **Google Drive 云端共享总线**：AI Studio 会话会自动保存到同一 Google 账号的 Google Drive（URL `/prompts/<drive_file_id>` 即文件 ID，`--title` 即文件名）。给上游 AI Studio 员工加上 `title`（如 `[MyApp] arch_spec`）后，**下游 Gemini Web `Task` 员工可直接检索 Google Drive 拉取该 JSON 提取源码/文档并做自动化测试或打包**，零本地下载再上传！
@@ -59,7 +60,7 @@ description: >-
 2. **单端额度/服务不可用时主动切换建议（防在已挂频道死磕）**：
    - 若 **AI Studio 暂不可用 / 报 `503` / `isn't available right now`**：立即向用户说明，建议改用 **Gemini Web（`任务 (Task)` / `Chat` 独立 Pro 额度池）** 或切回本地客户端剩余额度；
    - 若 **Gemini Web `/usage` 接近 100% / 限流**：建议把纯文本/代码/Audio 转分流至 **AI Studio `key_off`** 或本地模型；
-   - 若 **Flow 点数归零**：建议生图/生视频切换至 **AI Studio `Nano Banana 2.1` / `Omni 1.2 Flash`**（`key_off` 独立额度）。
+   - 若 **Flow 点数归零**：建议生图/生视频切换至 **AI Studio `Nano Banana 3` (`nano3`) / `2.1` (`nano2.1`) / `Omni 1.2 Flash`**（`key_off` 独立额度）。
 3. **三阶段必问用户（优先用 `ask_question` / `AskUserQuestion`）**：
    - **节点 1（开局定调）**：结合余额问清需求模糊点（技术栈/风格/交付边界）、确认模式 A/B 及选用编队；**若检测 `gemini-spark` 远程计算机网络访问未开启（或当前任务需装包/联网），提醒用户可到 `https://gemini.google.com/gemini-spark` 开启（或经同意跑 `task-net enable`）把它当作联网云端 Linux 主机使用（同时提示勿向 Task 传 API Key/敏感凭证）**；若当前为通道 A 托底，须透明告知两通道利弊由其自选：“默认复用日常 Chrome（免重登稳妥），若想 5~10 倍并发提速可由你同意后配置独立 Profile（需在新窗口自登一次）”。
    - **节点 2（花名册会审）**：展示拟开的员工角色列表、站点与分工，经用户点头后再批量并发点火。
@@ -95,7 +96,7 @@ Start-Process -WindowStyle Hidden $py "$cli daemon"
 # 5. 完工审计门禁（退出码 0 方可交差）
 python $cli roster audit --file "./proj/.web-team.json" --project-dir "./proj" --min-roles 2
 ```
-> 其余单命令（`usage --include-flow`、`build`、`attach`、`harvest`、`playbook`、`mcp` 原生 stdio Server 模式；Playground 支持 `--fallback-model auto` 遇 503 拥堵自动退避降级）均支持 `--help` 查看完整参数。
+> 其余单命令（`usage --include-flow`、`build`、`attach`、`harvest`、`playbook`、`mcp` 原生 stdio Server 模式；默认纯后台静默运行不弹出标签栏，如需切前台可加 `--foreground`；Playground 支持 `--fallback-model auto` 遇 503 拥堵自动在 `helium`/`neon` 间退避降级）均支持 `--help` 查看完整参数。
 
 **`wave1.json` 极简示例（按需删减，一个对象 = 一个独立员工 Tab）：**
 ```json
@@ -104,8 +105,8 @@ python $cli roster audit --file "./proj/.web-team.json" --project-dir "./proj" -
   "tasks": [
     {"role": "engine_coder", "site": "aistudio", "model": "neon", "thinking_level": "high", "title": "[MyApp] engine_coder", "prompt": "...只输出纯 JSON {相对路径: 内容}", "unpack_json_dir": "."},
     {"role": "sound_bgm", "site": "aistudio", "model": "lyria", "prompt": "dark ambient survival loop, 90bpm", "download_dir": "assets/audio", "save_as": "bgm.mp3"},
-    {"role": "concept_artist", "site": "flow", "model": "Nano Banana 2.1", "aspect": "16:9", "count": 1, "prompt": "apocalyptic shelter interior, charcoal style", "download_dir": "assets/images", "save_as": "bg_shelter.png"},
-    {"role": "qa_sandbox", "site": "gemini_task", "model": "hydrogen", "folder": ".", "prompt": "也可以从 Google Drive 读取 [MyApp] engine_coder 或检查导入目录，跑测试并汇报", "out_file": "docs/qa_report.md"}
+    {"role": "concept_artist", "site": "flow", "model": "Nano Banana 3", "aspect": "16:9", "count": 1, "prompt": "apocalyptic shelter interior, charcoal style", "download_dir": "assets/images", "save_as": "bg_shelter.png"},
+    {"role": "qa_sandbox", "site": "gemini_task", "model": "helium", "folder": ".", "prompt": "也可以从 Google Drive 读取 [MyApp] engine_coder 或检查导入目录，跑测试并汇报", "out_file": "docs/qa_report.md"}
   ]
 }
 ```

@@ -863,7 +863,7 @@ def launch_ai_chrome(
     }
     launched_pid: int | None = None
     if platform.system().lower().startswith("win"):
-        # 优先使用 WMI Win32_Process.Create 拉起 Chrome，彻底脱离终端 Job Object，命令退出后不被系统连坐回收
+        # 优先使用 WMI Win32_Process.Create 拉起 Chrome，彻底脱离终端 Job Object，并通过 ShowWindow=7 (SW_SHOWMINNOACTIVE) 最小化无焦点启动
         try:
             ps_cmd_str = " ".join(f'"{c}"' if (" " in str(c) or "=" in str(c)) else str(c) for c in cmd)
             ps_escaped = ps_cmd_str.replace("'", "''")
@@ -872,7 +872,8 @@ def launch_ai_chrome(
                     "powershell",
                     "-NoProfile",
                     "-Command",
-                    f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = '{ps_escaped}' }}; "
+                    "$si = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]7 } -ClientOnly; "
+                    f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = '{ps_escaped}'; ProcessStartupInformation = $si }}; "
                     "if ($r.ReturnValue -eq 0) { Write-Output $r.ProcessId } else { exit 1 }",
                 ],
                 capture_output=True,
@@ -892,10 +893,13 @@ def launch_ai_chrome(
                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
             )
             breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 7  # SW_SHOWMINNOACTIVE：最小化启动且不抢占当前前台焦点
             try:
-                proc = subprocess.Popen(cmd, creationflags=(base_flags | breakaway), **popen_kwargs)
+                proc = subprocess.Popen(cmd, creationflags=(base_flags | breakaway), startupinfo=si, **popen_kwargs)
             except OSError:
-                proc = subprocess.Popen(cmd, creationflags=base_flags, **popen_kwargs)
+                proc = subprocess.Popen(cmd, creationflags=base_flags, startupinfo=si, **popen_kwargs)
             launched_pid = proc.pid
     else:
         popen_kwargs["start_new_session"] = True

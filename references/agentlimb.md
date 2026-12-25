@@ -94,9 +94,9 @@
 
 ## 3. Gemini Web `任务 (Task)`：角色绑定发包 + Drive / Import Code 协作
 
-打开 `https://gemini.google.com/app` 后**务必先等 `wait(condition="visible", selector="gem-segmented-button button", timeout=15000)`**（该切换器异步延迟水合，抢在出现前点会误走普通对话导致无沙盒/无网！），确认出现后再执行（`MODEL`: `'Neon'` 或 `'Hydrogen'`；`ROLE` 冲突自动拦截）：
+打开 `https://gemini.google.com/app` 后**务必先等 `wait(condition="visible", selector="gem-segmented-button button", timeout=15000)`**（该切换器异步延迟水合，抢在出现前点会误走普通对话导致无沙盒/无网！），确认出现后再执行（`MODEL`: `'Neon'` 或 `'Helium'`；`ROLE` 冲突自动拦截）：
 ```js
-(async (PROMPT, MODEL = 'Hydrogen', ROLE = 'worker') => {
+(async (PROMPT, MODEL = 'Helium', ROLE = 'worker') => {
   if (window.__WEB_TEAM_ROLE && window.__WEB_TEAM_ROLE !== ROLE) return { error: `ROLE_CONFLICT: 当前Tab已绑定 ${window.__WEB_TEAM_ROLE}，严禁混入 ${ROLE}，请调用 tab_new！` };
   window.__WEB_TEAM_ROLE = ROLE;
   if (!document.title.startsWith(`[ROLE:${ROLE}]`)) document.title = `[ROLE:${ROLE}] ` + document.title;
@@ -140,7 +140,7 @@
     trig.click(); await wait(350);
     const pickTxt = re => [...document.querySelectorAll('button, [role="option"], [role="menuitem"], mat-option')].find(el => el.offsetParent && re.test((el.innerText || '').trim()));
     pickTxt(/^(图片|Image)$/i)?.click(); await wait(200);
-    pickTxt(/Nano Banana 2\.1/i)?.click(); await wait(200);
+    pickTxt(/Nano Banana (3|2\.1)/i)?.click(); await wait(200);
     pickTxt(new RegExp(ASPECT.replace('/', '\\/')))?.click(); await wait(200);
     pickTxt(/^x1$/i)?.click(); await wait(200);
     document.body.click(); await wait(200);
@@ -157,9 +157,9 @@
 ```
 出图后先 `tab_activate`，点击第一张结果卡片上的下载按钮（或取 `img.src` 用 `<a download="art_1.png">` 下载）后用 `harvest --pattern "*.png,*.jpg" --dest "<项目>/assets"` 归档。
 
-## 5. AI Studio 专项音频台（Lyria 3.5 配乐 & 3.8 Flash TTS 配音）一键发包与直下
+## 5. AI Studio 专项音频台（Lyria 4 配乐 & 3.8 Flash TTS 配音）一键发包与直下
 
-- **Lyria 3.5 (`/new_music?model=lyria-3.5`) 发包宏**：点击 `button.empty-state__title-button` → 写入 `textarea[aria-label="Prompt input"]` + `InputEvent` → 等 `300ms` 点 `button.ctrl-enter-submits`。
+- **Lyria 4 (`/new_music?model=lyria-4`) 发包宏**：点击 `button.empty-state__title-button` → 写入 `textarea[aria-label="Prompt input"]` + `InputEvent` → 等 `300ms` 点 `button.ctrl-enter-submits`（如需图生曲可切 `model=lyria-3.5`）。
 - **3.8 Flash TTS (`/generate-speech?model=gemini-3.8-flash-tts`) 发包宏**：点击 `mat-card.create-dialog-card` → 按需点 `button.voice-chip` → 写入 `textarea[aria-label="Speech block text"]` + `InputEvent` → 点 `button.ctrl-enter-submits`。
 - **通用音频直下宏（等生成完成后 `tab_activate` 再执行，1 次只下 1 首避免拦截）**：
   ```js

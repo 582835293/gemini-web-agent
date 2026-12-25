@@ -37,14 +37,14 @@
    - 预装多媒体/数据库：`ffmpeg (5.1.9)`, `PIL/Pillow (11.1.0)`, `cv2/OpenCV (4.11.0)`, `pydub`, `numpy`, `pandas`, `matplotlib`, `requests`。
    - 【超强输入能力】：① 支持原生 **Google Drive 检索读取**（可直接读取上游 AI Studio 员工存进 Drive 的架构/源码 JSON）；② 支持 **Import code** 直接导入整个**本地代码文件夹**或 **GitHub 仓库**！
    - 网络权限与硬限制：①【云主机联网（`gemini.google.com/gemini-spark`）】：开启“允许远程计算机访问网络”后支持自由 `pip/npm install`、联网抓包或调外部 API（**安全红线：联网期间所有任务共用同一台远程计算机，严禁给 Task 发送 API Key、私密凭证或敏感隐私数据**；未开启时处于离线沙盒，禁外网装包）；② 未安装 `go`/`pandoc`/`convert`/`pygame`/`zip` CLI；③ 要求打包输出文件时，必须明确写明【用 Python 标准库 `zipfile` 打包导出 `.zip`】。
-   - 模型分级：主程架构/复杂 Debug/无头自测用 `4 Neon`；素材后期加工（抠图/切图/混音/转码）、数据处理、轻量脚本用 `4 Hydrogen` 省额度。
-3. 整包外包公司 — AI Studio Build（`/apps`，`MAX + Gemini 4 Neon`）：
+   - 模型分级：主程架构/复杂 Debug/无头自测用 `Neon`；素材后期加工（抠图/切图/混音/转码）、数据处理、轻量脚本用 `Helium`（2026-12 替代 `Hydrogen`，更快更省）。
+3. 整包外包公司 — AI Studio Build（`/apps`，`MAX + Gemini Neon`）：
    - 仅用于需要从零整包导出可运行 Web 前端的项目；但 Build 团队“极喜欢擅自发挥加料（乱添页、假数据、多余组件）”。
    - 给 Build 写的工单必须内嵌【防擅自加料负面契约】：明确锁定文件清单、接口格式与“严禁新增未要求的功能/页面/Mock后端”。
 4. 多模态素材工厂 — Flow & AI Studio 专项台：
-   - 生图/改图固定走 `flow.google.com`（`Nano Banana 2.1`，0 点数，务必 `x1`），不要让 Task 浪费额度画图。
-   - 配乐走 `aistudio.google.com/new_music?model=lyria-3.5`（key_off 免费）；配音走 `/generate-speech?model=gemini-3.8-flash-tts`（key_off 免费）；短视频走 `gemini-omni-1.2-flash`。
-   - 【强烈推荐流水线】：Flow/Lyria/TTS 产出原素材 -> 移交 Gemini Task (`4 Hydrogen`) 用 `PIL/cv2/ffmpeg/pydub` 自动化批处理（去底/裁切/混音/加字幕）并 `zipfile` 打包交付。
+   - 生图/改图走 `flow.google.com` 或 AI Studio（`Nano Banana 3` 支持原生透明通道，备选 `Nano Banana 2.1`，务必 `x1`），不要让 Task 浪费额度画图。
+   - 配乐走 `aistudio.google.com/new_music?model=lyria-4`（48kHz/5min/分轨编辑；图生曲退回 `lyria-3.5`）；配音走 `/generate-speech?model=gemini-3.8-flash-tts`；短视频走 `gemini-omni-1.2-flash`。
+   - 【强烈推荐流水线】：Flow/Lyria/TTS 产出原素材 -> 移交 Gemini Task (`Helium`) 用 `PIL/cv2/ffmpeg/pydub` 自动化批处理（去底/裁切/混音/加字幕）并 `zipfile` 打包交付。
 
 【你的输出格式（必须严格按以下 4 节输出，方便本地调度接口先给用户确认再执行）】
 

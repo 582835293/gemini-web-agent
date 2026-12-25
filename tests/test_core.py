@@ -38,21 +38,32 @@ class TestGeminiWebCore(unittest.TestCase):
     def test_model_resolution_and_short_name(self) -> None:
         self.assertEqual(gw._resolve_aistudio_model_id("neon"), "gemini-4-neon")
         self.assertEqual(gw._resolve_aistudio_model_id("4n"), "gemini-4-neon")
+        self.assertEqual(gw._resolve_aistudio_model_id("helium"), "gemini-helium")
+        self.assertEqual(gw._resolve_aistudio_model_id("4he"), "gemini-helium")
         self.assertEqual(gw._resolve_aistudio_model_id("hydrogen"), "gemini-4-hydrogen")
-        self.assertEqual(gw._resolve_aistudio_model_id("argon"), "gemini-4-argon")
-        self.assertEqual(gw._resolve_aistudio_model_id("lyria"), "lyria-3.5")
+        self.assertEqual(gw._resolve_aistudio_model_id("argon"), "gemini-4-neon")
+        self.assertEqual(gw._resolve_aistudio_model_id("decision"), "gemini-decision-2")
+        self.assertEqual(gw._resolve_aistudio_model_id("nano"), "gemini-nano-banana-3")
+        self.assertEqual(gw._resolve_aistudio_model_id("nano2.1"), "gemini-nano-banana-2.1")
+        self.assertEqual(gw._resolve_aistudio_model_id("omni1.1"), "gemini-omni-1.2-flash")
+        self.assertEqual(gw._resolve_aistudio_model_id("lyria"), "lyria-4")
+        self.assertEqual(gw._resolve_aistudio_model_id("lyria3.5"), "lyria-3.5")
         self.assertEqual(gw._resolve_aistudio_model_id("tts"), "gemini-3.8-flash-tts")
+        self.assertEqual(gw._resolve_aistudio_model_id("transcribe"), "gemini-transcribe-1")
         self.assertEqual(gw.MODEL_OPTIONS["neon"][0], "bard-mode-option-e6fa609c3fa255c0")
         self.assertEqual(gw.MODEL_OPTIONS["neon"][1], "Neon")
+        self.assertEqual(gw.MODEL_OPTIONS["helium"][0], "bard-mode-option-56fdd199312815e2")
+        self.assertEqual(gw.MODEL_OPTIONS["helium"][1], "Helium")
+        self.assertEqual(gw.MODEL_OPTIONS["hydrogen"][1], "Helium")
         import inspect
         self.assertEqual(inspect.signature(gw.execute_build).parameters["model"].default, "neon")
         self.assertEqual(
-            gw._short_model_name("Gemini 4 Hydrogen gemini-4-hydrogen High speed model for everyday tasks"),
-            "gemini-4-hydrogen",
+            gw._short_model_name("Gemini Helium gemini-helium Best-in-class speed model"),
+            "gemini-helium",
         )
-        self.assertTrue(gw._is_media_playground_model("gemini-nano-banana-2.1"))
-        self.assertTrue(gw._is_media_playground_model("lyria-3.5"))
-        self.assertFalse(gw._is_media_playground_model("gemini-4-hydrogen"))
+        self.assertTrue(gw._is_media_playground_model("gemini-nano-banana-3"))
+        self.assertTrue(gw._is_media_playground_model("lyria-4"))
+        self.assertFalse(gw._is_media_playground_model("gemini-helium"))
 
     def test_cross_platform_devtools_candidates(self) -> None:
         paths = gw._iter_devtools_active_port_files()
@@ -763,8 +774,9 @@ class TestHighSpeedChannelBAndWave(unittest.TestCase):
         self.assertIn("AI Studio", gw._cross_channel_fallback_hint("gemini"))
         self.assertIn("AI Studio", gw._cross_channel_fallback_hint("flow"))
         self.assertFalse(gw._is_high_demand_error("SyntaxError: unexpected token"))
-        self.assertEqual(gw._resolve_fallback_model_id("gemini-4-hydrogen", "auto"), "gemini-4-neon")
-        self.assertEqual(gw._resolve_fallback_model_id("gemini-4-neon", "auto"), "gemini-4-hydrogen")
+        self.assertEqual(gw._resolve_fallback_model_id("gemini-helium", "auto"), "gemini-4-neon")
+        self.assertEqual(gw._resolve_fallback_model_id("gemini-4-neon", "auto"), "gemini-helium")
+        self.assertEqual(gw._resolve_fallback_model_id("gemini-4-hydrogen", "auto"), "gemini-helium")
         self.assertEqual(gw._resolve_fallback_model_id("gemini-4-neon", "none"), "")
 
     def test_v12_wave_resume_task_net_and_mcp(self) -> None:
@@ -1244,14 +1256,10 @@ class TestHighSpeedChannelBAndWave(unittest.TestCase):
         self.assertIn(".header-user-button", flow_src)
 
     def test_v16_version_sync_new_gemini_selector_and_minimized_window_visibility(self) -> None:
-        """验证 v1.6.0 版本同步、新版 React Gemini 响应选择器与最小化窗口可见性兼容。"""
+        """验证 v1.6.0 引入的新版 React Gemini 响应选择器与最小化窗口可见性兼容。"""
         import inspect
-        import io
-        from unittest.mock import patch
         import agentlimb_bridge as ab
 
-        self.assertEqual(gw.SKILL_VERSION, "1.6.0")
-        self.assertEqual(ss.SKILL_VERSION, "1.6.0")
         self.assertIn("model-response", gw._GEMINI_RESPONSE_SELECTOR)
         self.assertIn('section[data-test-id="model-response"]', gw._GEMINI_RESPONSE_SELECTOR)
         self.assertIn("window.innerWidth === 0 || window.innerHeight === 0", ab._GWA_DOM_HELPER_JS)
@@ -1261,10 +1269,82 @@ class TestHighSpeedChannelBAndWave(unittest.TestCase):
         doc_src = inspect.getsource(gw.execute_doctor)
         self.assertIn('"version": SKILL_VERSION', doc_src)
 
+    def test_v17_models_and_silent_background_mode(self) -> None:
+        """验证 v1.7.0 最新模型列表映射（Helium/Lyria 4/Nano Banana 3/Argon 弃用重定向）及纯后台静默模式。"""
+        import inspect
+
+        self.assertEqual(gw.SKILL_VERSION, "1.7.0")
+        self.assertEqual(ss.SKILL_VERSION, "1.7.0")
+        self.assertEqual(gw.AISTUDIO_MODEL_MAP["neon"], "Gemini Neon")
+        self.assertEqual(gw.AISTUDIO_MODEL_MAP["helium"], "Gemini Helium")
+        self.assertEqual(gw.AISTUDIO_MODEL_MAP["argon"], "Gemini Neon")
+        self.assertEqual(gw.FLOW_MODEL_ALIASES["nano"], "Nano Banana 3")
+        self.assertEqual(gw.FLOW_MODEL_ALIASES["nano2.1"], "Nano Banana 2.1")
+
+        # 所有入口默认后台静默（不抢焦点、不弹出标签栏）
+        for fn in (
+            gw.get_gemini_page,
+            gw.execute_ask,
+            gw.execute_fetch,
+            gw._get_aistudio_page,
+            gw.execute_playground,
+            gw.execute_build,
+            gw.execute_flow,
+            gw.execute_wave,
+        ):
+            self.assertFalse(inspect.signature(fn).parameters["bring_to_front"].default, f"{fn.__name__} 默认应为后台静默")
+
+        # 验证 _new_background_page 在 CDP 下走 Target.createTarget(background=True)
+        bg_page = MagicMock()
+        fg_page = MagicMock()
+        cdp_calls = []
+
+        class FakeBrowserCDP:
+            def send(self, method, params=None):
+                cdp_calls.append((method, params))
+                return {"targetId": "BG_TARGET_1"}
+
+            def detach(self):
+                pass
+
+        class FakePageCDP:
+            def __init__(self, tid):
+                self._tid = tid
+
+            def send(self, method, params=None):
+                return {"targetInfo": {"targetId": self._tid}}
+
+            def detach(self):
+                pass
+
+        fake_ctx = MagicMock()
+        fake_ctx.pages = [fg_page, bg_page]
+        fake_ctx.new_cdp_session.side_effect = lambda pg: FakePageCDP("BG_TARGET_1" if pg is bg_page else "FG_TARGET_0")
+        fake_browser = MagicMock()
+        fake_browser._is_agentlimb = False
+        fake_browser.new_browser_cdp_session.return_value = FakeBrowserCDP()
+
+        picked = gw._new_background_page(fake_ctx, fake_browser, bring_to_front=False)
+        self.assertIs(picked, bg_page)
+        self.assertEqual(cdp_calls, [("Target.createTarget", {"url": "about:blank", "background": True})])
+
+        # 验证 AgentLimb 通道后台建页显式传 active=False
+        al_ctx = MagicMock()
+        al_browser = MagicMock()
+        al_browser._is_agentlimb = True
+        gw._new_background_page(al_ctx, al_browser, bring_to_front=False)
+        al_ctx.new_page.assert_called_once_with(active=False)
+
+        # 验证 Windows 启动参数使用 SW_SHOWMINNOACTIVE (7)
+        pu_src = inspect.getsource(pu.launch_ai_chrome)
+        self.assertIn("Win32_ProcessStartup", pu_src)
+        self.assertIn("ShowWindow = [uint16]7", pu_src)
+        self.assertIn("wShowWindow = 7", pu_src)
+
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             meta = ss._write_version_meta(root, REPO_ROOT, commit="1234567")
-            self.assertEqual(meta["version"], "1.6.0")
+            self.assertEqual(meta["version"], "1.7.0")
 
 
 if __name__ == "__main__":

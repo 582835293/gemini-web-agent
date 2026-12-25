@@ -1,9 +1,9 @@
-# Gemini Web-Agent Skill (`v1.6.0`)
+# Gemini Web-Agent Skill (`v1.7.0`)
 
 > **A multi-site, multi-modal quota orchestration Skill for Antigravity & Gemini-based agents.**  
 > 专为 **Google AI Pro（含 Jio / Pixel 权益等）** 与 **Antigravity** 用户打造的**三站点全模态免费额度调度 Skill**：默认以 **通道 A（AgentLimb MCP）** 直接复用日常 Chrome 已登录账号作为零风险托底；对追求极致多标签页并发提速的进阶用户，可自主选择开启 **通道 B（独立 AI Chrome Profile + `daemon` + `wave` 并发引擎）**，统筹调度 **`aistudio.google.com`**、**`flow.google.com`** 与 **`gemini.google.com`**。
 >
-> **特别针对 Jio 会员 / 部分 Pro 账号**：当你的本地 Antigravity 客户端只给了 `3.8 Flash`、用不到 **`4 Neon` / `4 Hydrogen` / `4 Argon`**，或者本地 5 小时/周配额提前见底时，可用本 Skill 让本地 AI **通过网页端“曲线救国”直接调用满血 `4 Neon`、`4 Hydrogen` 与 `4 Argon`**，顺便分流生图、视频、作曲、配音与整站 Build 源码导出。
+> **特别针对 Jio 会员 / 部分 Pro 账号**：当你的本地 Antigravity 客户端只给了 `3.8 Flash`、用不到 **`Gemini Neon` / `Gemini Helium`**，或者本地 5 小时/周配额提前见底时，可用本 Skill 让本地 AI **通过网页端“曲线救国”直接调用满血 `Gemini Neon` 与 `Gemini Helium`**，顺便分流生图、视频、作曲、配音与整站 Build 源码导出。
 
 > **多客户端通用**：不仅支持 **Antigravity / Gemini CLI**，同样支持 **Claude Code / Codex / Cursor**——将深度推理、1M 长文档调研、前端原型 Build、生图/生视频/作曲/配音等高耗配额任务分流至外部浏览器免费额度池，从而大幅节省你本地 Claude / Codex / Antigravity 的 5 小时滚窗或 API Token。
 
@@ -40,16 +40,16 @@ python scripts/setup_skill.py --update
    - **主流通用编队 + AI 自主扩展**：内置 [`references/playbooks/`](references/playbooks/) 下的 5 套大众主流工作编队（全栈 Web/SaaS、数据报表与办公自动化、自媒体短视频与播客、深度调研与学术写作、互动游戏与创意工作室），且支持经用户同意后通过 `gemini_web.py playbook add` 沉淀新增领域编队、通过 `roster` 维护工程根目录 `.web-team.json` 员工花名册。
 2. **四大站点精准分工与思考等级调速**
    - **`aistudio.google.com`（Playground `key_off` 免费纯文本大脑 & 音频台）**
-     - 纯文本推理 / 长代码与 1M 长输出：`4 Neon`（最新旗舰）/ `4 Hydrogen`（快、轻耗）/ `4 Argon`（深度规划）/ `Deep Research`（带 Search + URL context），支持按任务快慢动态调整思考等级（`--thinking-level minimal/low/medium/high/extra_high`），并拉满最大输出上限（`1,048,576`）
-     - 完整歌曲生成：`Lyria 3.5`（直接导出完整 MP3）
-     - 语音合成与多角色配音：`Gemini 3.8 Flash TTS`（直接导出 WAV）
-     - 视频生成：`Omni 1.2 Flash` / `Omni 1.1 Flash`（`key_off` 免费不耗 Flow 点数）与视觉生图兜底：`Nano Banana 2.1`
+     - 纯文本推理 / 长代码与 1M 长输出：`Gemini Neon`（旗舰深度推理）/ `Gemini Helium`（2026-12 新上极速主力，接替 `Hydrogen`）/ `Deep Research`（带 Search + URL context），支持按任务快慢动态调整思考等级（`--thinking-level minimal/low/medium/high/extra_high`），并拉满最大输出上限（`1,048,576`）
+     - 完整歌曲生成：`Lyria 4`（默认，48 kHz 立体声 / 最长 5min / 分轨迭代编辑；`lyria3.5` 保留用于图片输入生曲）
+     - 语音合成与转写：`Gemini 3.8 Flash TTS`（导出 WAV）与 `Gemini Transcribe 1`（最长 8 小时高精转写）
+     - 视频生成：`Omni 1.2 Flash`（`key_off` 不耗 Flow 点数）与原生透明底视觉生图：`Nano Banana 3`（保留 `Nano Banana 2.1` 备选）
    - **`gemini.google.com/app`（专注 `任务 (Task)` 云端 Linux 主机员工）**
-     - 专攻 **`任务 (Task)`** 模式：自带跨任务持久化的 **`Debian 12` (2C / 7.8G / 19G) 云端 Linux 主机**（预装 `python3 3.11` / `node 18` / `gcc 12` / `ffmpeg 5.1` / `libreoffice 7.4` / 无头 `chromium 156` / `PIL` / `cv2` / `pydub` / `pandas` / `matplotlib`）。在 [`gemini.google.com/gemini-spark`](https://gemini.google.com/gemini-spark) 开启 **“允许远程计算机访问网络”** 后可直接联网 `pip/npm install` 与调外部 API 独立完活（**注意**：联网状态下所有任务共享同一台远程主机，严禁向 Task 发送 API Key、私密凭证或敏感数据；关闭开关则回退为隔离离线沙盒）。重活/主程/QA 用 **`4 Neon`**，素材批处理/切图/混音/清洗脚本用 **`4 Hydrogen`**（要求统一用 Python `zipfile` 打包交付）
+     - 专攻 **`任务 (Task)`** 模式：自带跨任务持久化的 **`Debian 12` (2C / 7.8G / 19G) 云端 Linux 主机**（预装 `python3 3.11` / `node 18` / `gcc 12` / `ffmpeg 5.1` / `libreoffice 7.4` / 无头 `chromium 156` / `PIL` / `cv2` / `pydub` / `pandas` / `matplotlib`）。在 [`gemini.google.com/gemini-spark`](https://gemini.google.com/gemini-spark) 开启 **“允许远程计算机访问网络”** 后可直接联网 `pip/npm install` 与调外部 API 独立完活（**注意**：联网状态下所有任务共享同一台远程主机，严禁向 Task 发送 API Key、私密凭证或敏感数据；关闭开关则回退为隔离离线沙盒）。重活/主程/QA 用 **`Neon`**，素材批处理/切图/混音/清洗脚本用 **`Helium`**（要求统一用 Python `zipfile` 打包交付）
    - **`aistudio.google.com/apps`（Build 整包外包团队）**
-     - 适合从零构建完整整套 Web 应用（`MAX` + `4 Neon` 导出 `.zip`），支持内嵌防擅自加料负面契约
+     - 适合从零构建完整整套 Web 应用（`MAX` + `Gemini Neon` 导出 `.zip`，`Argon` 已移除），支持内嵌防擅自加料负面契约
    - **`flow.google.com`（Google Flow 独立点数池 — 视觉素材工厂）**
-     - `Nano Banana 2.1` 生图：**0 点数消耗（每日有数十张免费限额，默认按 `x1` 生成省着用）**，支持直接下载 `1K 原始尺寸` 或 `2K 已高清重塑`；产出原图可直接转交 Gemini `Task` 做自动化抠图切图后期
+     - 主推 **`Nano Banana 3`**（原生透明底与图层/SVG 工具，默认 `x1`；保留 `Nano Banana 2.1` 备选），支持下载 `1K` / `2K` 高清（具体点数以 Flow 面板实时显示为准）；产出原图可直接转交 Gemini `Task` 做自动化后期
    - **`Omni 1.2 Flash` / `Veo 3.1 - Lite` 生视频**：使用独立每月 Flow 点数池，不消耗本地 coding 配额
 3. **安全透明的双通道自由选择架构（托底保稳 + 并发可选）+ 云端共享总线**
    - **选项 1（免重登复用日常 Chrome）：通道 A — AgentLimb Bridge / MCP（支持单命令 CLI 直连提速）**
@@ -149,8 +149,8 @@ python $cli roster audit --file ".\proj\.web-team.json" --project-dir ".\proj" -
 & $py $cli flow-usage
 python .\scripts\inspect_antigravity.py   # 仅 Antigravity 环境按需对比本地 5h/周配额与路由
 
-# 3. Google Flow：0 点数 Nano Banana 2.1 生图并下载 2K 高清 / 独立点数生视频
-& $py $cli flow --role artist --media image --model "Nano Banana 2.1" --aspect 16:9 --count 1 --resolution 2K --prompt "a glowing cyberpunk energy core" --download-dir "./out"
+# 3. Google Flow：Nano Banana 3 生图并下载 2K 高清 / 独立点数生视频（默认纯后台静默，可选 --foreground）
+& $py $cli flow --role artist --media image --model "Nano Banana 3" --aspect 16:9 --count 1 --resolution 2K --prompt "a glowing cyberpunk energy core" --download-dir "./out"
 & $py $cli flow --media video --model "Omni 1.2 Flash" --aspect 16:9 --resolution 720p --count 1 --prompt "neon light particles flowing" --download-dir "./out"
 
 # 4. AI Studio Playground 全模态直达（支持 --role / --title 同步 Drive / --unpack-json-dir 自动解包 / --file 无弹窗上传）
@@ -161,7 +161,7 @@ python .\scripts\inspect_antigravity.py   # 仅 Antigravity 环境按需对比�
 
 # 5. Gemini Web Task（支持 --folder 导入本地代码目录、--github 导入 GitHub 仓库、或直接读 Google Drive）+ Build + 归档
 & $py $cli ask --role qa_tester --model neon --folder "./proj" --prompt "在沙盒自测并输出 patch" --out-file "./qa.md"
-& $py $cli ask --model hydrogen --github "https://github.com/582835293/gemini-web-agent" --prompt "分析仓库架构" --out-file "./review.md"
+& $py $cli ask --model helium --github "https://github.com/582835293/gemini-web-agent" --prompt "分析仓库架构" --out-file "./review.md"
 & $py $cli build --mode max --model neon --framework React --prompt "一整套完整全栈/多页应用需求" --download-dir "./out" --extract
 & $py $cli harvest --pattern "bundle*.json" --unpack-json --dest "./out"
 ```
@@ -181,6 +181,9 @@ python .\scripts\inspect_antigravity.py   # 仅 Antigravity 环境按需对比�
 
 ## 近期版本更新 / Release Notes
 
+- **`v1.7.0`**:
+  - **全量同步 2026-12 最新模型列表与默认设置**：升级默认高速主力为 **`Gemini Helium`**（`gemini-helium`，接替 `Hydrogen`；Gemini Web `56fdd199312815e2` 槽位已原地更新），默认音乐 **`Lyria 4`**（`lyria-4`），默认生图 **`Nano Banana 3`**（`gemini-nano-banana-3`，原生透明通道），新增 `Gemini Decision 2` / `Gemini Transcribe 1` / `Gemini Live 1` / `Live Duplex 1` / `Genie 4` 映射；修正 `AISTUDIO_MODEL_MAP` 标题匹配（`Gemini Neon` / `Gemini Helium`），并将已于 12-15 弃用移除的 `Argon` 自动重定向至 `Neon`；
+  - **彻底修复弹出标签栏抢前台问题（默认纯后台静默运行）**：通道 B 改用 CDP `Target.createTarget(..., background=True)` 静默建页；所有函数与 `wave` 默认改为 `bring_to_front=False`（仅显式传 `--foreground` 时切前台）；Windows `launch_ai_chrome` 改用 WMI `Win32_ProcessStartup.ShowWindow=7`（`SW_SHOWMINNOACTIVE`）最小化无焦点启动。
 - **`v1.6.0`**:
   - 适配新版 React/StyleX Gemini Web（支持 `section[data-test-id="model-response"]` 与 `[data-model-response-turn-id]` 纯净正文提取，并清理模式按钮图标干扰文本）；
   - 兼容 Windows/Linux 日常 Chrome 窗口最小化状态（`innerWidth=0` / `innerHeight=0`）下的元素可见性与运行态探测；
